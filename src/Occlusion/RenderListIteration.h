@@ -14,7 +14,7 @@ namespace RenderListInternals {
 enum class RenderGrouping {
     BY_MESH_IGNORING_MATERIALS,
     BY_MESH_AND_MATERIAL,
-    EACH_OBJECT_SEPARATELY
+    EACH_MESH_INSTANCE_SEPARATELY
 };
 
 //the walk itself, the group and sequence classes below only hand it out. a second open iteration would overwrite the model index UBO batch under the first one, so it exits
@@ -36,7 +36,7 @@ class RenderListIteration {
 
         //the group
         size_t pendingDrawIndex = 0;
-        uint32_t objectInPendingDraw = 0;//only moves for EACH_OBJECT_SEPARATELY
+        uint32_t objectInPendingDraw = 0;//only moves for EACH_MESH_INSTANCE_SEPARATELY
         bool onStep = false;
         bool ended = true;
         const Material* previousStepMaterial = nullptr;
@@ -169,8 +169,8 @@ protected:
         return &sequenceWithMaterials;
     }
 
-    MeshInstanceGroupWithMaterialSequenceImplementation* beginGroupEachObjectSeparately(RenderOrder renderOrder) override {
-        iteration.begin(renderOrder, RenderGrouping::EACH_OBJECT_SEPARATELY);
+    MeshInstanceGroupWithMaterialSequenceImplementation* beginGroupEachMeshInstanceSeparately(RenderOrder renderOrder) override {
+        iteration.begin(renderOrder, RenderGrouping::EACH_MESH_INSTANCE_SEPARATELY);
         return &sequenceWithMaterials;
     }
 
@@ -199,8 +199,8 @@ public:
         return InstanceGroupRange<MeshInstanceGroupWithMaterialSequenceImplementation, MeshInstanceGroupWithMaterialImplementation>(beginGroupByMeshAndMaterial(stageRenderOrder));
     }
 
-    InstanceGroupRange<MeshInstanceGroupWithMaterialSequenceImplementation, MeshInstanceGroupWithMaterialImplementation> groupEachObjectSeparately() {
-        return InstanceGroupRange<MeshInstanceGroupWithMaterialSequenceImplementation, MeshInstanceGroupWithMaterialImplementation>(beginGroupEachObjectSeparately(stageRenderOrder));
+    InstanceGroupRange<MeshInstanceGroupWithMaterialSequenceImplementation, MeshInstanceGroupWithMaterialImplementation> groupEachMeshInstanceSeparately() {
+        return InstanceGroupRange<MeshInstanceGroupWithMaterialSequenceImplementation, MeshInstanceGroupWithMaterialImplementation>(beginGroupEachMeshInstanceSeparately(stageRenderOrder));
     }
 };
 

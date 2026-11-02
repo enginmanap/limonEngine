@@ -118,7 +118,7 @@ class RenderListInterface {
 protected:
     virtual MeshInstanceGroupSequence* beginGroupByMeshIgnoringMaterials(RenderOrder renderOrder) = 0;
     virtual MeshInstanceGroupWithMaterialSequence* beginGroupByMeshAndMaterial(RenderOrder renderOrder) = 0;
-    virtual MeshInstanceGroupWithMaterialSequence* beginGroupEachObjectSeparately(RenderOrder renderOrder) = 0;
+    virtual MeshInstanceGroupWithMaterialSequence* beginGroupEachMeshInstanceSeparately(RenderOrder renderOrder) = 0;
     virtual RenderOrder getStageRenderOrder() const = 0;
 
 public:
@@ -139,13 +139,13 @@ public:
         return InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial>(beginGroupByMeshAndMaterial(renderOrder));
     }
 
-    //one object per group, so one draw call each
-    InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial> groupEachObjectSeparately() {
-        return InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial>(beginGroupEachObjectSeparately(getStageRenderOrder()));
+    //one mesh of one object per group, so one draw call each. An object with several meshes comes several times, not together
+    InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial> groupEachMeshInstanceSeparately() {
+        return InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial>(beginGroupEachMeshInstanceSeparately(getStageRenderOrder()));
     }
 
-    InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial> groupEachObjectSeparately(RenderOrder renderOrder) {
-        return InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial>(beginGroupEachObjectSeparately(renderOrder));
+    InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial> groupEachMeshInstanceSeparately(RenderOrder renderOrder) {
+        return InstanceGroupRange<MeshInstanceGroupWithMaterialSequence, MeshInstanceGroupWithMaterial>(beginGroupEachMeshInstanceSeparately(renderOrder));
     }
 
 protected:

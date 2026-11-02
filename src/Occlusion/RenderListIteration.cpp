@@ -133,7 +133,7 @@ bool RenderListIteration::next() {
     }
     if (state.onStep) {
         state.previousStepMaterial = getDrawData().material.get();
-        if (state.renderGrouping == RenderGrouping::EACH_OBJECT_SEPARATELY && state.objectInPendingDraw + 1 < getPendingDraw().instanceCount) {
+        if (state.renderGrouping == RenderGrouping::EACH_MESH_INSTANCE_SEPARATELY && state.objectInPendingDraw + 1 < getPendingDraw().instanceCount) {
             ++state.objectInPendingDraw;
             return true;
         }
@@ -178,7 +178,7 @@ void RenderListIteration::draw(GraphicsProgram *program) {
     graphicsWrapper->renderInstanced(program->getID(), draw.mesh->getVao(), draw.mesh->getEbo(),
                                      draw.mesh->getTriangleCount()[draw.lod] * 3,
                                      draw.mesh->getOffsets()[draw.lod],
-                                     state.renderGrouping == RenderGrouping::EACH_OBJECT_SEPARATELY ? 1 : pendingDraw.instanceCount);
+                                     state.renderGrouping == RenderGrouping::EACH_MESH_INSTANCE_SEPARATELY ? 1 : pendingDraw.instanceCount);
 }
 
 bool RenderListIteration::isMaterialDifferentFromPreviousGroup() const {
@@ -207,7 +207,7 @@ bool RenderListIteration::isAnimated() const {
 }
 
 uint32_t RenderListIteration::getObjectCount() const {
-    return state.renderGrouping == RenderGrouping::EACH_OBJECT_SEPARATELY ? 1 : getPendingDraw().instanceCount;
+    return state.renderGrouping == RenderGrouping::EACH_MESH_INSTANCE_SEPARATELY ? 1 : getPendingDraw().instanceCount;
 }
 
 uint32_t RenderListIteration::getWorldObjectID(uint32_t objectIndex) const {
