@@ -1153,7 +1153,88 @@ ImGuiResult Model::addImGuiEditorElements(const ImGuiRequest &request) {
             ImGui::SetTooltip("0 = static (triangle mesh), >0 = dynamic (convex hull). Applied on release.");
         }
     }
+    bool isLimonModel = name.substr(name.find_last_of(".") + 1) == "limonmodel";
+    static int32_t selectedIndex = -1;
+    static uint32_t selectedModel = 0;
+    if (this->getWorldObjectID() != selectedModel) {
+        selectedIndex = -1;
+        selectedModel = this->getWorldObjectID();
+    }
+    if (meshToSelect >= 0) {
+        ImGui::SetNextItemOpen(true);
+        if (selectedIndex != meshToSelect) {//same as picking it in the list, the editor shows its material
+            result.selectedMeshMaterial = cullingEntry->meshMetaData[meshToSelect]->material;
+        }
+        selectedIndex = meshToSelect;
+    }
 
+    if (ImGui::CollapsingHeader("Material properties")) {
+        //add material listing
+        bool isSelected = false;
+        if(ImGui::BeginListBox("Meshes##ModelObject")) {
+            for (size_t i = 0; i < cullingEntry->meshMetaData.size(); ++i) {
+                isSelected = selectedIndex == static_cast<int32_t>(i);
+                //assimp keeps the source name on both halves of a split mesh, so only the index keeps the ids apart
+                if (ImGui::Selectable((cullingEntry->meshMetaData[i]->mesh->getName() + " -> " + cullingEntry->meshMetaData[i]->material->getName() + "##meshMaterial" + std::to_string(i)).c_str(), isSelected)) {
+                    if (selectedIndex != static_cast<int32_t>(i)) { //means selection changed, trigger material change on main window
+                        result.selectedMeshMaterial = cullingEntry->meshMetaData[i]->material;
+                    }
+                    selectedIndex = static_cast<int32_t>(i);
+                }
+            }
+            ImGui::EndListBox();
+            if (selectedIndex == -1) {
+                ImGui::BeginDisabled();
+            }
+            if (request.materialSelectedInList == nullptr) {
+                ImGui::BeginDisabled();
+            }
+            if (ImGui::Button("Switch material")) {
+                result.switchMaterialForMeshIndex = selectedIndex;
+            }
+            if (request.materialSelectedInList == nullptr) {
+                ImGui::EndDisabled();
+            }
+            ImGui::SameLine();
+
+            ImGuiHelper::ShowHelpMarker("This will switch the material to the one selected in world editor");
+            ImGui::SameLine();
+            //altering an alteration would chain copies, and Revert would then land on the previous copy
+            //rather than on the material the mesh started with
+            if (request.alteredMaterial != nullptr) {
+                ImGui::BeginDisabled();
+            }
+            if (ImGui::Button("Alter material for this model")) {
+                //the copy and its edit window belong to the Editor, it outlives this panel and this object
+                result.alterMaterialForMeshIndex = selectedIndex;
+            }
+            if (request.alteredMaterial != nullptr) {
+                ImGui::EndDisabled();
+            }
+            if (request.alteredMaterial != nullptr) {
+                if (request.alteredMaterial->addImGuiEditorElements(request).materialDirty) {
+                    refreshTags();
+                    result.materialDirty = true;
+                }
+                if (ImGui::Button("Revert##materialAlterInModel")) {
+                    result.revertAlteredMaterial = true;
+                }
+            }
+            if (selectedIndex == -1) {
+                ImGui::EndDisabled();
+            }
+        }
+        //not inside the list box block, a collapsed list would hide it
+        if (ImGui::Button("Reset model")) {
+            result.resetModelMaterials = true;
+        }
+        ImGui::SameLine();
+        ImGuiHelper::ShowHelpMarker("Removes switched materials and per-model overrides from this model. Materials the world overrides globally stay overridden");
+    }
+
+    if (ImGui::CollapsingHeader("LOD levels")) {
+        putLodPanelInGui(result, request, isLimonModel);
+    }
     putPreviewInGui(request, result);
 
     if (isAnimated()) {
@@ -1247,8 +1328,8 @@ ImGuiResult Model::addImGuiEditorElements(const ImGuiRequest &request) {
             ImGui::SameLine();
             ImGuiHelper::ShowHelpMarker("No sound asset selected");
         }
+        ImGui::Unindent();
     }
-    bool isLimonModel = name.substr(name.find_last_of(".") + 1) == "limonmodel";
     if (!isAnimated() && !isLimonModel) {//a limonmodel carries its flip in the vertices, there is nothing left to toggle
         if (ImGui::CollapsingHeader("Flip axes")) {
             bool flipX = flipAxes.find('X') != std::string::npos;
@@ -1269,85 +1350,6 @@ ImGuiResult Model::addImGuiEditorElements(const ImGuiRequest &request) {
                 result.newFlipAxes = newFlipAxes;
             }
         }
-    }
-    if (ImGui::CollapsingHeader("LOD levels")) {
-        putLodPanelInGui(result, request, isLimonModel);
-    }
-    static int32_t selectedIndex = -1;
-    static uint32_t selectedModel = 0;
-    if (this->getWorldObjectID() != selectedModel) {
-        selectedIndex = -1;
-        selectedModel = this->getWorldObjectID();
-    }
-    if (meshToSelect >= 0) {
-        ImGui::SetNextItemOpen(true);
-        if (selectedIndex != meshToSelect) {//same as picking it in the list, the editor shows its material
-            result.selectedMeshMaterial = cullingEntry->meshMetaData[meshToSelect]->material;
-        }
-        selectedIndex = meshToSelect;
-    }
-    if (ImGui::CollapsingHeader("Material properties")) {
-        //add material listing
-        bool isSelected = false;
-        if(ImGui::BeginListBox("Meshes##ModelObject")) {
-            for (size_t i = 0; i < cullingEntry->meshMetaData.size(); ++i) {
-                isSelected = selectedIndex == static_cast<int32_t>(i);
-                //assimp keeps the source name on both halves of a split mesh, so only the index keeps the ids apart
-                if (ImGui::Selectable((cullingEntry->meshMetaData[i]->mesh->getName() + " -> " + cullingEntry->meshMetaData[i]->material->getName() + "##meshMaterial" + std::to_string(i)).c_str(), isSelected)) {
-                    if (selectedIndex != static_cast<int32_t>(i)) { //means selection changed, trigger material change on main window
-                        result.selectedMeshMaterial = cullingEntry->meshMetaData[i]->material;
-                    }
-                    selectedIndex = static_cast<int32_t>(i);
-                }
-            }
-            ImGui::EndListBox();
-            if (selectedIndex == -1) {
-                ImGui::BeginDisabled();
-            }
-            if (request.materialSelectedInList == nullptr) {
-                ImGui::BeginDisabled();
-            }
-            if (ImGui::Button("Switch material")) {
-                result.switchMaterialForMeshIndex = selectedIndex;
-            }
-            if (request.materialSelectedInList == nullptr) {
-                ImGui::EndDisabled();
-            }
-            ImGui::SameLine();
-
-            ImGuiHelper::ShowHelpMarker("This will switch the material to the one selected in world editor");
-            ImGui::SameLine();
-            //altering an alteration would chain copies, and Revert would then land on the previous copy
-            //rather than on the material the mesh started with
-            if (request.alteredMaterial != nullptr) {
-                ImGui::BeginDisabled();
-            }
-            if (ImGui::Button("Alter material for this model")) {
-                //the copy and its edit window belong to the Editor, it outlives this panel and this object
-                result.alterMaterialForMeshIndex = selectedIndex;
-            }
-            if (request.alteredMaterial != nullptr) {
-                ImGui::EndDisabled();
-            }
-            if (request.alteredMaterial != nullptr) {
-                if (request.alteredMaterial->addImGuiEditorElements(request).materialDirty) {
-                    refreshTags();
-                    result.materialDirty = true;
-                }
-                if (ImGui::Button("Revert##materialAlterInModel")) {
-                    result.revertAlteredMaterial = true;
-                }
-            }
-            if (selectedIndex == -1) {
-                ImGui::EndDisabled();
-            }
-        }
-        //not inside the list box block, a collapsed list would hide it
-        if (ImGui::Button("Reset model")) {
-            result.resetModelMaterials = true;
-        }
-        ImGui::SameLine();
-        ImGuiHelper::ShowHelpMarker("Removes switched materials and per-model overrides from this model. Materials the world overrides globally stay overridden");
     }
     return result;
 }
