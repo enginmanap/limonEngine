@@ -242,15 +242,15 @@ void World::applyAudioVolumeOptionsIfChanged() {
    RenderMethods World::buildRenderMethods() {
        RenderMethods renderMethods;
 
-       renderMethods.renderParticleEmitters             = std::bind(&World::renderParticleEmitters,                     this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
-       renderMethods.renderGPUParticleEmitters          = std::bind(&World::renderGPUParticleEmitters,                  this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
-       renderMethods.renderGUITexts                     = std::bind(&World::renderGUITexts,                             this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
-       renderMethods.renderGUIImages                    = std::bind(&World::renderGUIImages,                            this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
-       renderMethods.renderEditor                       = std::bind(&World::ImGuiFrameSetup,                            this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
-       renderMethods.renderSky                          = std::bind(&World::renderSky,                                  this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
-       renderMethods.renderDebug                        = std::bind(&World::renderDebug,                                this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
-       renderMethods.renderCameraByTag                  = std::bind(&World::renderCameraByTag,                          this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
-       renderMethods.renderQuad                         = std::bind(&QuadRender::render,                                this->quadRender,   std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
+       renderMethods.renderParticleEmitters             = std::bind(&World::renderParticleEmitters,                     this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.renderGPUParticleEmitters          = std::bind(&World::renderGPUParticleEmitters,                  this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.renderGUITexts                     = std::bind(&World::renderGUITexts,                             this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.renderGUIImages                    = std::bind(&World::renderGUIImages,                            this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.renderEditor                       = std::bind(&World::ImGuiFrameSetup,                            this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.renderSky                          = std::bind(&World::renderSky,                                  this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.renderDebug                        = std::bind(&World::renderDebug,                                this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.renderCameraByTag                  = std::bind(&World::renderCameraByTag,                          this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.renderQuad                         = std::bind(&QuadRender::render,                                this->quadRender,   std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
 
        renderMethods.getLightsByType = std::bind(&World::getLightIndexes, this, std::placeholders::_1);
        renderMethods.renderLight = std::bind(&World::renderLight, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
@@ -889,7 +889,7 @@ void World::render() {
     renderingPipeline->render();
 }
 
-void World::renderGUIImages(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]]) const {
+void World::renderGUIImages(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const {
     PROFILE_RENDERING("World::renderGUIImages");
     // We are assuming depth 0 - 0,019 would be close enough for GUI layers occupy the reserved depth zone [0, 0.019]; level 0 is furthest back.
     // 0 is the furthest back
@@ -906,7 +906,7 @@ void World::renderGUIImages(const std::shared_ptr<GraphicsProgram>& renderProgra
     cursor->renderWithProgram(renderProgram, 0);
 }
 
-void World::renderGUITexts(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]]) const {
+void World::renderGUITexts(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const {
     PROFILE_RENDERING("World::renderGUITexts");
     for (auto it = guiLayers.begin(); it != guiLayers.end(); ++it) {
         float layerDepth = 0.019f * (1.0f - static_cast<float>((*it)->getLevel()) / 512.0f);
@@ -928,21 +928,21 @@ void World::renderGUITexts(const std::shared_ptr<GraphicsProgram>& renderProgram
     }
 }
 
-void World::renderParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]]) const {
+void World::renderParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const {
      PROFILE_RENDERING("World::renderParticleEmitters");
      for(const auto& emitter:emitters) {
          emitter.second->renderWithProgram(renderProgram, 0);
      }
 }
 
-void World::renderGPUParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]]) const {
+void World::renderGPUParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const {
    PROFILE_RENDERING("World::renderGPUParticleEmitters");
    for(const auto& gpuParticleEmitter:gpuParticleEmitters) {
        gpuParticleEmitter.second->renderWithProgram(renderProgram, 0);
    }
 }
 
-void World::renderDebug(const std::shared_ptr<GraphicsProgram>& renderProgram [[gnu::unused]], const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]]) const {
+void World::renderDebug(const std::shared_ptr<GraphicsProgram>& renderProgram [[gnu::unused]], const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const {
    PROFILE_RENDERING("World::renderDebug");
    dynamicsWorld->debugDrawWorld();
     for (const auto &drawLinePair: options->getLogger()->getDrawLines()) {
@@ -962,7 +962,7 @@ void World::renderDebug(const std::shared_ptr<GraphicsProgram>& renderProgram [[
    debugDrawer->flushDraws();
 }
 
-void World::renderCameraByTag(const std::shared_ptr<GraphicsProgram> &renderProgram, const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags) const {
+void World::renderCameraByTag(const std::shared_ptr<GraphicsProgram> &renderProgram, const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder) const {
     PROFILE_RENDERING("World::renderCameraByTag");
     uint64_t hashedCameraTag = HashUtil::hashString(cameraName);
     for (const auto &visibilityEntry: visibilityManager->getCullingResults()) {
@@ -973,13 +973,13 @@ void World::renderCameraByTag(const std::shared_ptr<GraphicsProgram> &renderProg
                     continue;
                 }
                 const RenderList& renderList = renderListEntry.second;
-                renderList.render(graphicsWrapper, renderProgram);
+                renderList.render(graphicsWrapper, renderProgram, false, renderOrder);
             }
         }
     }
 }
 
-void World::renderSky(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]]) const {
+void World::renderSky(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const {
    PROFILE_RENDERING("World::renderSky");
    if (sky != nullptr) {
        sky->renderWithProgram(renderProgram, 0);
@@ -1014,7 +1014,7 @@ void World::renderLight(unsigned int lightIndex, unsigned int renderLayer, const
  * This method checks if we are in editor mode, and if we are, enables ImGui windows
  * It also fills the windows with relevant parameters.
  */
-void World::ImGuiFrameSetup(std::shared_ptr<GraphicsProgram> graphicsProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]]) {//TODO not const because it removes the object. Should be separated
+void World::ImGuiFrameSetup(std::shared_ptr<GraphicsProgram> graphicsProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) {//TODO not const because it removes the object. Should be separated
    PROFILE_RENDERING("World::ImGuiFrameSetup");
 
    editor->renderOcclusionDebugOverlay(graphicsProgram);//before the early returns, it has to work with the editor closed

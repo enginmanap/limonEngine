@@ -429,17 +429,20 @@ GraphicsPipeline::StageInfo::deserialize(tinyxml2::XMLElement *stageInfoElement,
         }
 
         bool isFound = true;
+        const RenderOrder renderOrder = newStageInfo.stage->isBlendEnabled() ? RenderOrder::BACK_TO_FRONT : RenderOrder::FRONT_TO_BACK;
         if(methodName == "All directional shadows") {
             std::shared_ptr<Texture> depthMap = newStageInfo.stage->getOutput(GraphicsInterface::FrameBufferAttachPoints::DEPTH);
             RenderMethods::RenderMethod method  = pipeline->getRenderMethods().getRenderMethodAllDirectionalLights(newStageInfo.stage, depthMap, graphicsProgram, assetManager->getGraphicsWrapper()->getOptions());
             method.setRenderTags(hashedRenderTags);
             method.setCameraName(StringUtils::join(newStageInfo.cameraTags, ","));
+            method.setRenderOrder(renderOrder);
             method.setParameters(methodParameters);
             newStageInfo.addRenderMethod(method);
         } else if(methodName == "All point shadows") {
             RenderMethods::RenderMethod method = pipeline->getRenderMethods().getRenderMethodAllPointLights(graphicsProgram);
             method.setRenderTags(hashedRenderTags);
             method.setCameraName(StringUtils::join(newStageInfo.cameraTags, ","));
+            method.setRenderOrder(renderOrder);
             method.setParameters(methodParameters);
             newStageInfo.addRenderMethod(method);
         } else {
@@ -448,6 +451,7 @@ GraphicsPipeline::StageInfo::deserialize(tinyxml2::XMLElement *stageInfoElement,
                                                                                                      isFound);
             method.setRenderTags(hashedRenderTags);
             method.setCameraName(StringUtils::join(newStageInfo.cameraTags, ","));
+            method.setRenderOrder(renderOrder);
             method.setParameters(methodParameters);
             newStageInfo.addRenderMethod(method);
             if(!isFound) {

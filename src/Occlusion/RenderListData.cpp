@@ -110,6 +110,17 @@ bool RenderListData::nearestFirst(const DrawOrderKey &left, const DrawOrderKey &
     return left.drawIndex < right.drawIndex;
 }
 
+//std::sort comparator
+bool RenderListData::farthestFirst(const DrawOrderKey &left, const DrawOrderKey &right) {
+    if (left.depth != right.depth) {
+        return left.depth < right.depth;
+    }
+    if (left.meshRenderListId != right.meshRenderListId) {//meshes of one model tie, drawIndex alone would swap them as the camera moves
+        return left.meshRenderListId < right.meshRenderListId;
+    }
+    return left.drawIndex < right.drawIndex;
+}
+
 const std::vector<RenderListData::DrawDataListIndex>& RenderListData::getMaterialMergedOrder() const {
     if (!materialMergedOrder.empty()) {
         return materialMergedOrder;
@@ -140,9 +151,26 @@ const std::vector<RenderListData::DrawDataListIndex>& RenderListData::getMateria
     return materialMergedOrder;
 }
 
-void RenderListData::render(GraphicsInterface *graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated) const {
+const std::vector<RenderListData::DrawDataListIndex>& RenderListData::getBackToFrontOrder() const {
+    if (!backToFrontOrder.empty()) {
+        return backToFrontOrder;
+    }
+    drawOrderKeys.clear();
+    for (DrawDataListIndex drawIndex = 0; drawIndex < drawDataSet.usedDrawDataCount; ++drawIndex) {
+        const DrawData& draw = drawDataSet.drawDataList[drawIndex];
+        //no band, never simplified models sit in the last one at any distance and a near window would be drawn first
+        drawOrderKeys.push_back(DrawOrderKey{0, draw.mesh->getRenderListId(), draw.depth, drawIndex});
+    }
+    std::sort(drawOrderKeys.begin(), drawOrderKeys.end(), farthestFirst);
+    for (const DrawOrderKey& drawOrderKey : drawOrderKeys) {
+        backToFrontOrder.push_back(drawOrderKey.drawIndex);
+    }
+    return backToFrontOrder;
+}
+
+void RenderListData::render(GraphicsInterface *graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated, RenderOrder renderOrder) const {
     const RenderGrouping renderGrouping = renderProgram->isMaterialRequired() ? RenderGrouping::PER_MATERIAL : RenderGrouping::MERGED_MATERIALS;
-    RenderListIteration iteration(*this, graphicsWrapper, renderGrouping, forceNotAnimated);
+    RenderListIteration iteration(*this, graphicsWrapper, renderOrder, renderGrouping, forceNotAnimated);
     while (iteration.next()) {
         iteration.draw(renderProgram.get());
     }
@@ -159,6 +187,7 @@ void RenderListData::clear() {
     buildData.drawInstanceRequests.clear();
     finalizedData.allDrawInstancesHolder.clear();
     materialMergedOrder.clear();
+    backToFrontOrder.clear();
 }
 
 }

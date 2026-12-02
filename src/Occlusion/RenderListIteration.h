@@ -49,7 +49,7 @@ class RenderListIteration {
     }
 
 public:
-    RenderListIteration(const RenderListData &data, GraphicsInterface* graphicsWrapper, RenderGrouping renderGrouping, bool forceNotAnimated);
+    RenderListIteration(const RenderListData &data, GraphicsInterface* graphicsWrapper, RenderOrder renderOrder, RenderGrouping renderGrouping, bool forceNotAnimated);
     RenderListIteration(const RenderListIteration&) = delete;
     RenderListIteration& operator=(const RenderListIteration&) = delete;
 

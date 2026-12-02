@@ -18,9 +18,9 @@
  *    and appends a DrawInstanceRequest for the model. Nothing is sorted or grouped yet
  * 3. finalize(): puts drawDataList in render order and lays the instances out behind it, its steps are on top of
  *    RenderListFinalizer
- * 4. render(), any number of times: drawDataList front to back, each DrawData is one instanced draw of its range
- *    of allDrawInstancesHolder. A program without materials draws the neighbours that differ only by material as
- *    one. collectModelsNeedingPose reads the same finalized data
+ * 4. render(), any number of times: each DrawData is one instanced draw of its range of allDrawInstancesHolder,
+ *    front to back by band, or back to front by depth alone. A program without materials draws the neighbours that
+ *    differ only by material as one. collectModelsNeedingPose reads the same finalized data
  * A finalized list is never changed, the next change starts again from clear(). An out of order call exits.
  *
  * The data and the code are in RenderListInternals: RenderListData holds the list and what reads it in each
@@ -70,9 +70,9 @@ public:
         data.collectModelsNeedingPose(modelIds);
     }
 
-    LIMON_FORCE_INLINE void render(GraphicsInterface* graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated = false) const {
+    LIMON_FORCE_INLINE void render(GraphicsInterface* graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated = false, RenderOrder renderOrder = RenderOrder::FRONT_TO_BACK) const {
         exitIfBuilding("rendered");
-        data.render(graphicsWrapper, renderProgram, forceNotAnimated);
+        data.render(graphicsWrapper, renderProgram, forceNotAnimated, renderOrder);
     }
 
     LIMON_FORCE_INLINE void clear() {

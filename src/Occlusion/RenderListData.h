@@ -41,8 +41,8 @@ constexpr uint32_t bitsToHold(uint64_t valueCount) {
  * - finalized (RenderListFinalizer ran): drawDataList is in render order, and every draw's instances sit
  *   together in allDrawInstancesHolder, in the same order as the draws. The lookup table and the requests are
  *   stale, nothing reads them until clear.
- * - RenderListIteration walks drawDataList front to back, or through the order below, and copies each draw's range
- *   into batches for the model index UBO. render is one such walk.
+ * - RenderListIteration walks drawDataList front to back, or through one of the orders below, and copies each draw's
+ *   range into batches for the model index UBO. render is one such walk.
  */
 class RenderListData {
     friend class ::RenderList;
@@ -100,9 +100,9 @@ class RenderListData {
 
     //only lives while an order is built
     struct DrawOrderKey {
-        uint32_t band;
+        uint32_t band;//0 for back to front
         uint32_t meshRenderListId;
-        float depth;//of the nearest draw that can be merged with this one
+        float depth;//front to back uses the nearest draw that can be merged with this one, back to front the draw's own
         DrawDataListIndex drawIndex;
     };
 
@@ -127,9 +127,10 @@ class RenderListData {
     mutable std::vector<glm::uvec4> batchIndices;//instances of the current batch. writes and reads: RenderListIteration
     mutable std::vector<PendingDraw> pendingDraws;//draws of the current batch. writes and reads: RenderListIteration
 
-    //built by the first render that needs it and kept until clear, empty means not built
+    //built by the first render that needs them and kept until clear, empty means not built
     mutable std::vector<DrawDataListIndex> materialMergedOrder;//front to back, draws that differ only by material next to each other. writes: getMaterialMergedOrder, clear  reads: render
-    mutable std::vector<DrawOrderKey> drawOrderKeys;//writes and reads: getMaterialMergedOrder
+    mutable std::vector<DrawDataListIndex> backToFrontOrder;//writes: getBackToFrontOrder, clear  reads: render
+    mutable std::vector<DrawOrderKey> drawOrderKeys;//writes and reads: getMaterialMergedOrder, getBackToFrontOrder
 
     //clear() keeps every vector's capacity, the next tick fills the same memory
     DrawDataSet drawDataSet;
@@ -149,11 +150,13 @@ class RenderListData {
 
     static bool sameMeshTogether(const DrawOrderKey &left, const DrawOrderKey &right);
     static bool nearestFirst(const DrawOrderKey &left, const DrawOrderKey &right);
+    static bool farthestFirst(const DrawOrderKey &left, const DrawOrderKey &right);
     const std::vector<DrawDataListIndex>& getMaterialMergedOrder() const;//built on first call after clear
+    const std::vector<DrawDataListIndex>& getBackToFrontOrder() const;//built on first call after clear
 
     void addMeshMaterial(const std::shared_ptr<const Material> &material, const std::shared_ptr<MeshAsset> &meshAsset, const CullingEntry &cullingEntry, uint32_t lod, float maxDepth, int32_t rigIdOverride);
     void collectModelsNeedingPose(std::vector<uint32_t> &modelIds) const;
-    void render(GraphicsInterface* graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated) const;
+    void render(GraphicsInterface* graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated, RenderOrder renderOrder) const;
     void clear();
 };
 

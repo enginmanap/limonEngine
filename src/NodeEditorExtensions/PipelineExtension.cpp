@@ -1219,15 +1219,18 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
             renderTags.emplace_back(item);
         }
         stageInfo->renderTags = stageExtension->getObjectTags();
+        const RenderOrder renderOrder = stageInfo->stage->isBlendEnabled() ? RenderOrder::BACK_TO_FRONT : RenderOrder::FRONT_TO_BACK;
         if(stageExtension->getMethodName() == "All directional shadows") {
             RenderMethods::RenderMethod functionToCall = renderMethods.getRenderMethodAllDirectionalLights(stageInfo->stage, depthMapDirectional, stageProgram, options);
             functionToCall.setRenderTags(renderTags);
             functionToCall.setCameraName(StringUtils::join(stageExtension->getCameraTags(), ","));
+            functionToCall.setRenderOrder(renderOrder);
             stageInfo->addRenderMethod(functionToCall);
         } else if(stageExtension->getMethodName() == "All point shadows") {
             RenderMethods::RenderMethod functionToCall = renderMethods.getRenderMethodAllPointLights(stageProgram);
             functionToCall.setRenderTags(renderTags);
             functionToCall.setCameraName(StringUtils::join(stageExtension->getCameraTags(), ","));
+            functionToCall.setRenderOrder(renderOrder);
             stageInfo->addRenderMethod(functionToCall);
         } else {
             bool isFound = true;
@@ -1236,6 +1239,7 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
             if(isFound) {
                 functionToCall.setRenderTags(renderTags);
                 functionToCall.setCameraName(StringUtils::join(stageExtension->getCameraTags(), ","));
+                functionToCall.setRenderOrder(renderOrder);
                 functionToCall.setParameters(stageExtension->getMethodParameters());
                 stageInfo->addRenderMethod(functionToCall);
             } else {

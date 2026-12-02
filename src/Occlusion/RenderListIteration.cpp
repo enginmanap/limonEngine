@@ -15,14 +15,18 @@ namespace RenderListInternals {
 static const std::string IS_ANIMATED = "isAnimated";
 static const std::string MODEL_INDEX_OFFSET = "modelIndexOffset";
 
-RenderListIteration::RenderListIteration(const RenderListData &data, GraphicsInterface *graphicsWrapper, RenderGrouping renderGrouping, bool forceNotAnimated)
+RenderListIteration::RenderListIteration(const RenderListData &data, GraphicsInterface *graphicsWrapper, RenderOrder renderOrder, RenderGrouping renderGrouping, bool forceNotAnimated)
         : data(&data), graphicsWrapper(graphicsWrapper), forceNotAnimated(forceNotAnimated) {
     data.batchIndices.clear();
     data.pendingDraws.clear();
     state.renderGrouping = renderGrouping;
     state.batchCapacity = graphicsWrapper->getModelIndexBatchCapacity();
-    if (renderGrouping == RenderGrouping::MERGED_MATERIALS && data.drawDataSet.usedDrawDataCount != 0) {
-        state.drawOrder = &data.getMaterialMergedOrder();
+    if (data.drawDataSet.usedDrawDataCount != 0) {
+        if (renderOrder == RenderOrder::BACK_TO_FRONT) {
+            state.drawOrder = &data.getBackToFrontOrder();
+        } else if (renderGrouping == RenderGrouping::MERGED_MATERIALS) {
+            state.drawOrder = &data.getMaterialMergedOrder();
+        }
     }
 }
 

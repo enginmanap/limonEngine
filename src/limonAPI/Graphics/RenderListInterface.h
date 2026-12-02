@@ -5,6 +5,8 @@
 #ifndef LIMONENGINE_RENDERLISTINTERFACE_H
 #define LIMONENGINE_RENDERLISTINTERFACE_H
 
+enum class RenderOrder { FRONT_TO_BACK, BACK_TO_FRONT };
+
 //what one step draws
 enum class RenderGrouping {
     MERGED_MATERIALS,//a mesh and LOD, its materials together. Steps have no material, a program that needs one can't draw them
