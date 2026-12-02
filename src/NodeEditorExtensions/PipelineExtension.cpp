@@ -641,6 +641,8 @@ bool PipelineExtension::buildRenderPipelineStages(const std::vector<const Node *
                     orderedStages.insert(orderedStages.begin() + itEnd, {builtStageInfo.second, builtStageInfo.first});
                 }
             }
+        } else {
+            return false;
         }//error message provided by recursive
         
         // Apply post-processing corrections to render order

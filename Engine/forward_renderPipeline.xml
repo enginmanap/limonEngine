@@ -702,53 +702,6 @@
                 </ExtraVariables>
             </NodeType>
             <NodeType>
-                <Name>Deferred_LightingCombineSimple</Name>
-                <CombineInputs>True</CombineInputs>
-                <Editable>False</Editable>
-                <Inputs>
-                    <ConnectionDesc>
-                        <Name>pre_shadowDirectional</Name>
-                        <Type>Texture array</Type>
-                    </ConnectionDesc>
-                    <ConnectionDesc>
-                        <Name>pre_gAmbientMap</Name>
-                        <Type>Texture</Type>
-                    </ConnectionDesc>
-                    <ConnectionDesc>
-                        <Name>pre_gAlbedoSpecMap</Name>
-                        <Type>Texture</Type>
-                    </ConnectionDesc>
-                    <ConnectionDesc>
-                        <Name>pre_depthMap</Name>
-                        <Type>Texture</Type>
-                    </ConnectionDesc>
-                    <ConnectionDesc>
-                        <Name>pre_gNormalMap</Name>
-                        <Type>Texture</Type>
-                    </ConnectionDesc>
-                    <ConnectionDesc>
-                        <Name>pre_shadowPoint</Name>
-                        <Type>Cubemap array</Type>
-                    </ConnectionDesc>
-                </Inputs>
-                <Outputs>
-                    <ConnectionDesc>
-                        <Name>finalColor</Name>
-                        <Type>Texture</Type>
-                    </ConnectionDesc>
-                    <ConnectionDesc>
-                        <Name>Depth</Name>
-                        <Type>Texture</Type>
-                    </ConnectionDesc>
-                </Outputs>
-                <NodeExtension>PipelineStageExtension</NodeExtension>
-                <ExtraVariables>
-                    <Variable Value="./Engine/Shaders/Deferred_LightingCombineSimple/fragment.glsl">fragmentShaderName</Variable>
-                    <Variable Value="">geometryShaderName</Variable>
-                    <Variable Value="./Engine/Shaders/Deferred_LightingCombineSimple/vertex.glsl">vertexShaderName</Variable>
-                </ExtraVariables>
-            </NodeType>
-            <NodeType>
                 <Name>Deferred_ModelAmbient</Name>
                 <CombineInputs>True</CombineInputs>
                 <Editable>False</Editable>
@@ -1320,7 +1273,7 @@
                 </Inputs>
                 <Outputs>
                     <ConnectionDesc>
-                        <Name>occlusion</Name>
+                        <Name>occlusionAndDepth</Name>
                         <Type>Texture</Type>
                     </ConnectionDesc>
                     <ConnectionDesc>

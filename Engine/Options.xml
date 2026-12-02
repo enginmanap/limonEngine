@@ -577,7 +577,7 @@
     <Parameter>
         <RequestType>FreeText</RequestType>
         <Description>render_pipeline</Description>
-        <Value>./Engine/forward_renderPipeline.xml</Value>
+        <Value>./Engine/forward_ssao_renderPipeline.xml</Value>
         <valueType>String</valueType>
         <IsSet>True</IsSet>
         <Index>33</Index>

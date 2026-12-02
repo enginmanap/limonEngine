@@ -430,7 +430,7 @@
                         <Type>Texture</Type>
                     </ConnectionDesc>
                     <ConnectionDesc>
-                        <Name>occlusion</Name>
+                        <Name>occlusionAndDepth</Name>
                         <Type>Texture</Type>
                     </ConnectionDesc>
                 </Outputs>
@@ -1390,7 +1390,7 @@
                     </Connection>
                     <Connection>
                         <ID>4</ID>
-                        <Name>occlusion</Name>
+                        <Name>occlusionAndDepth</Name>
                         <Type>Texture</Type>
                         <Direction>Output</Direction>
                         <CombineInputs>True</CombineInputs>
@@ -1472,7 +1472,7 @@
                             <Y>58.000000</Y>
                         </Position>
                         <Inputs>
-                            <Input ConnectionID="4" NodeId="25">occlusion</Input>
+                            <Input ConnectionID="4" NodeId="25">occlusionAndDepth</Input>
                         </Inputs>
                         <Outputs/>
                     </Connection>
@@ -1607,7 +1607,7 @@
                             <Y>74.000000</Y>
                         </Position>
                         <Inputs>
-                            <Input ConnectionID="4" NodeId="26">occlusion</Input>
+                            <Input ConnectionID="4" NodeId="26">occlusionAndDepth</Input>
                         </Inputs>
                         <Outputs/>
                     </Connection>
