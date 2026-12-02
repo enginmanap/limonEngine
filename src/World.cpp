@@ -250,6 +250,7 @@ void World::applyAudioVolumeOptionsIfChanged() {
        renderMethods.renderSky                          = std::bind(&World::renderSky,                                  this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
        renderMethods.renderDebug                        = std::bind(&World::renderDebug,                                this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
        renderMethods.renderCameraByTag                  = std::bind(&World::renderCameraByTag,                          this,               std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+       renderMethods.limonAPI                           = apiInstance;
        renderMethods.renderQuad                         = std::bind(&QuadRender::render,                                this->quadRender,   std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
 
        renderMethods.getLightsByType = std::bind(&World::getLightIndexes, this, std::placeholders::_1);
@@ -1124,6 +1125,10 @@ World::~World() {
      * destroyed after this body, and its own cleanup has to reseat meshes on objects this body deletes below.
      */
     editor.reset();
+
+    //dropping a pipeline runs the plugins' cleanupRender, which may still call the API
+    renderPipelineBackup = nullptr;
+    renderPipeline = nullptr;
 
     //FIXME clear GUIlayer elements
     for (auto it = objects.begin(); it != objects.end(); ++it) {

@@ -136,6 +136,8 @@ private:
 
     std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderCameraByTag;//For 3d rendering
 
+    LimonAPI* limonAPI = nullptr;//For plugin render methods
+
     //These methods are not exposed to the interface
     //They are also not possible to add to render pipeline, so a method should be created and assigned.
     std::function<std::vector<size_t>(Light::LightTypes)> getLightsByType;
@@ -181,6 +183,10 @@ private:
     }
 
 public:
+    LimonAPI* getLimonAPI() const {
+        return limonAPI;
+    }
+
     struct BuiltInRenderMethod {
         std::string name;
         uint32_t priority;
@@ -210,16 +216,16 @@ public:
         std::vector<std::string> pluginMethodNames = RenderMethodInterface::getRenderMethodNames();
         if (std::find(pluginMethodNames.begin(), pluginMethodNames.end(), methodName) != pluginMethodNames.end()) {
             //one instance per use, two stages sharing one would run initRender twice on the same state
-            std::shared_ptr<RenderMethodInterface> methodInterface(RenderMethodInterface::createRenderMethodInterfaceInstance(methodName, graphicsInterface));
+            std::shared_ptr<RenderMethodInterface> methodInterface(RenderMethodInterface::createRenderMethodInterfaceInstance(methodName, graphicsInterface, limonAPI));
             if(methodInterface != nullptr) {
                 return RenderMethod(methodName,
                                     methodInterface->getPriority(),
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::vector<LimonTypes::GenericParameter> & params)
-                                    {return methodInterface->initRender(program, params);},
+                                    {return methodInterface->initRender(program.get(), params);},
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]])
-                                    {return methodInterface->renderFrame(program);},
+                                    {return methodInterface->renderFrame(program.get());},
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::vector<LimonTypes::GenericParameter> &params)
-                                    {return methodInterface->cleanupRender(program, params);},
+                                    {return methodInterface->cleanupRender(program.get(), params);},
                                     glslProgram
                 );
             }

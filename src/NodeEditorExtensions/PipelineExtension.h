@@ -86,6 +86,10 @@ public:
         return graphicsWrapper;
     }
 
+    LimonAPI* getLimonAPI() const {
+        return renderMethods.getLimonAPI();
+    }
+
     const GenerateEditorElementsCallback& getGenerateEditorElementsForParameters() const {
         return generateEditorElementsForParameters;
     }

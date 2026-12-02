@@ -28,15 +28,15 @@ class WaterRenderMethod : public RenderMethodInterface {
     void generateNoiseTexture();
 
 public:
-    explicit WaterRenderMethod(GraphicsInterface *graphicsInterface) : RenderMethodInterface(graphicsInterface) {}
+    WaterRenderMethod(GraphicsInterface *graphicsInterface, LimonAPI *limonAPI) : RenderMethodInterface(graphicsInterface, limonAPI) {}
 
     std::vector<LimonTypes::GenericParameter> getParameters() const override;
 
-    bool initRender(std::shared_ptr<GraphicsProgram> program, std::vector<LimonTypes::GenericParameter> parameters) override;
+    bool initRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters) override;
 
-    void renderFrame(std::shared_ptr<GraphicsProgram> program) override;
+    void renderFrame(GraphicsProgram *program) override;
 
-    bool cleanupRender(std::shared_ptr<GraphicsProgram> program, std::vector<LimonTypes::GenericParameter> parameters) override;
+    bool cleanupRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters) override;
 
     std::string getName() const override {
         return "WaterRenderMethod";

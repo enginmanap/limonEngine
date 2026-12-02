@@ -117,7 +117,7 @@ void WaterRenderMethod::generateNoiseTexture() {
                      nullptr, nullptr, nullptr, nullptr, nullptr);
 }
 
-bool WaterRenderMethod::initRender(std::shared_ptr<GraphicsProgram> program, std::vector<LimonTypes::GenericParameter> parameters) {
+bool WaterRenderMethod::initRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters) {
     double startX = -50.0, startZ = -50.0, endX = 50.0, endZ = 50.0, height = 0.0, triangleSize = 2.0;
     if (parameters.size() >= 6) {
         startX = parameters[0].value.doubleValue;
@@ -142,7 +142,7 @@ bool WaterRenderMethod::initRender(std::shared_ptr<GraphicsProgram> program, std
     return false;
 }
 
-void WaterRenderMethod::renderFrame(std::shared_ptr<GraphicsProgram> program) {
+void WaterRenderMethod::renderFrame(GraphicsProgram *program) {
     int32_t noiseUnit = program->getTextureUnit("waterNoiseSampler");
     if (noiseUnit < 0) {
         return;
@@ -151,7 +151,7 @@ void WaterRenderMethod::renderFrame(std::shared_ptr<GraphicsProgram> program) {
     graphicsInterface->render(program->getID(), vao, ebo, indexCount);
 }
 
-bool WaterRenderMethod::cleanupRender(std::shared_ptr<GraphicsProgram> program [[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {
+bool WaterRenderMethod::cleanupRender(GraphicsProgram *program [[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {
     for (uint32_t bufferObject: bufferObjects) {
         graphicsInterface->freeBuffer(bufferObject);
     }

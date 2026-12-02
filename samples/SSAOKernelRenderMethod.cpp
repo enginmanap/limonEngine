@@ -34,7 +34,7 @@ std::vector<glm::vec3> SSAOKernelRenderMethod::generateSSAOKernels(uint32_t kern
 }
 
 
-bool SSAOKernelRenderMethod::initRender(std::shared_ptr<GraphicsProgram> program, std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {
+bool SSAOKernelRenderMethod::initRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {
     setupQuad();
     // The shader loops over ssao_sampleCount at compile time, so the kernel has to come from the same option, a different count would read unset kernel entries
     OptionsUtil::Options* options = graphicsInterface->getOptions();
@@ -101,7 +101,7 @@ SSAOKernelRenderMethod::generateSSAONoiseTexture() {
                     nullptr, nullptr, nullptr, nullptr, nullptr);
     }
 
-bool SSAOKernelRenderMethod::cleanupRender(std::shared_ptr<GraphicsProgram> program[[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {
+bool SSAOKernelRenderMethod::cleanupRender(GraphicsProgram *program[[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {
     deleteTexture(ssaoNoiseTexture);
     ssaoNoiseTexture = 0;
     return true;

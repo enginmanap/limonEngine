@@ -184,7 +184,7 @@ void PipelineStageExtension::drawDetailPane(Node *node) {
                         currentMethodName = methodName;
                         //seed the parameter values from the method's schema. Built in methods have no instance, so clear.
                         methodParameters.clear();
-                        RenderMethodInterface *methodInterface = RenderMethodInterface::createRenderMethodInterfaceInstance(methodName, this->pipelineExtension->getGraphicsWrapper());
+                        RenderMethodInterface *methodInterface = RenderMethodInterface::createRenderMethodInterfaceInstance(methodName, this->pipelineExtension->getGraphicsWrapper(), this->pipelineExtension->getLimonAPI());
                         if(methodInterface != nullptr) {
                             methodParameters = methodInterface->getParameters();
                             delete methodInterface;
@@ -620,7 +620,7 @@ void PipelineStageExtension::deserialize(const std::string &nodeName, tinyxml2::
     // because methodParameters is only re-seeded when the combo selection changes. createRenderMethodInterfaceInstance
     // returns nullptr for built-in methods (they are not in the dynamic map), so they are left untouched.
     if(!this->currentMethodName.empty() && this->pipelineExtension != nullptr) {
-        RenderMethodInterface *methodInterface = RenderMethodInterface::createRenderMethodInterfaceInstance(this->currentMethodName, this->pipelineExtension->getGraphicsWrapper());
+        RenderMethodInterface *methodInterface = RenderMethodInterface::createRenderMethodInterfaceInstance(this->currentMethodName, this->pipelineExtension->getGraphicsWrapper(), this->pipelineExtension->getLimonAPI());
         if(methodInterface != nullptr) {
             std::vector<LimonTypes::GenericParameter> schemaParameters = methodInterface->getParameters();
             delete methodInterface;

@@ -18,15 +18,15 @@ class SSAOKernelRenderMethod : public RenderMethodInterface{
     void generateSSAONoiseTexture();
 
 public:
-    explicit SSAOKernelRenderMethod(GraphicsInterface* graphicsInterface) : RenderMethodInterface(graphicsInterface) {}
+    SSAOKernelRenderMethod(GraphicsInterface* graphicsInterface, LimonAPI* limonAPI) : RenderMethodInterface(graphicsInterface, limonAPI) {}
 
     std::vector<LimonTypes::GenericParameter> getParameters() const override {
         return std::vector<LimonTypes::GenericParameter>();
     }
 
-    bool initRender(std::shared_ptr<GraphicsProgram> program, std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) override;
+    bool initRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) override;
 
-    void renderFrame(std::shared_ptr<GraphicsProgram> program[[gnu::unused]]) override {
+    void renderFrame(GraphicsProgram *program) override {
         int32_t noiseUnit = program->getTextureUnit("ssaoNoiseSampler");
         if (noiseUnit < 0) {
             return;
@@ -36,7 +36,7 @@ public:
         graphicsInterface->render(program->getID(), vao, ebo, 3 * 2);//2 triangles
     };
 
-    bool cleanupRender(std::shared_ptr<GraphicsProgram> program, std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) override;
+    bool cleanupRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) override;
 
     std::string getName() const override {
         return "SSAOKernelRenderMethod";

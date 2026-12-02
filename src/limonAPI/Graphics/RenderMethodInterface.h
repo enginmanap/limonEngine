@@ -23,13 +23,14 @@ class RenderMethodInterface {
  */
 public:
     struct Registration {
-        RenderMethodInterface *(*factory)(GraphicsInterface *) = nullptr;
+        RenderMethodInterface *(*factory)(GraphicsInterface *, LimonAPI *) = nullptr;
         std::vector<std::string> packFileAccessList;
     };
 private:
     static std::map<std::string, Registration> *RenderMethodsMap;
 protected:
     GraphicsInterface *graphicsInterface = nullptr;
+    LimonAPI *limonAPI = nullptr;
     static std::map<std::string, Registration> *getMap() {
         // never delete'ed. (exist until program termination)
         // because we can't guarantee correct destruction order
@@ -39,9 +40,8 @@ protected:
         return RenderMethodsMap;
     }
 
-    explicit RenderMethodInterface(GraphicsInterface
-    * graphicsInterface):
-            graphicsInterface(graphicsInterface) {}
+    RenderMethodInterface(GraphicsInterface *graphicsInterface, LimonAPI *limonAPI) :
+            graphicsInterface(graphicsInterface), limonAPI(limonAPI) {}
 
     //proxy the texture methods
     uint32_t createTexture(int height, int width, GraphicsInterface::TextureTypes type,
@@ -110,31 +110,31 @@ public:
     // Used for render ordering within a stage, lower value runs earlier. Override to interleave with other methods in the same stage.
     virtual uint32_t getPriority() const { return 999; }
 
-    virtual bool initRender(std::shared_ptr<GraphicsProgram> program[[gnu::unused]],
+    virtual bool initRender(GraphicsProgram *program[[gnu::unused]],
                             std::vector<LimonTypes::GenericParameter> parameters[[gnu::unused]]) { return true;};
 
-    virtual void renderFrame(std::shared_ptr<GraphicsProgram> program[[gnu::unused]]) {};
+    virtual void renderFrame(GraphicsProgram *program[[gnu::unused]]) {};
 
-    virtual bool cleanupRender(std::shared_ptr<GraphicsProgram> program[[gnu::unused]],
+    virtual bool cleanupRender(GraphicsProgram *program[[gnu::unused]],
                                std::vector<LimonTypes::GenericParameter> parameters[[gnu::unused]]) { return true;};
 
     virtual ~RenderMethodInterface() = default;
 
     virtual std::string getName() const = 0;
 
-    static RenderMethodInterface *createRenderMethodInterfaceInstance(std::string const &methodName, GraphicsInterface *graphicsInterface) {
+    static RenderMethodInterface *createRenderMethodInterfaceInstance(std::string const &methodName, GraphicsInterface *graphicsInterface, LimonAPI *limonAPI) {
         auto it = getMap()->find(methodName);
         if (it == getMap()->end()) {
             return nullptr;
         }
-        return it->second.factory(graphicsInterface);
+        return it->second.factory(graphicsInterface, limonAPI);
     }
 
 };
 
 template<typename T>
-RenderMethodInterface *createT(GraphicsInterface *graphicsInterface) {
-    return new T(graphicsInterface);
+RenderMethodInterface *createT(GraphicsInterface *graphicsInterface, LimonAPI *limonAPI) {
+    return new T(graphicsInterface, limonAPI);
 }
 
 template<typename T>
@@ -151,11 +151,9 @@ class RenderMethodRegister : RenderMethodInterface {
         return std::vector<LimonTypes::GenericParameter>();
     };
 
-    virtual bool initRender(std::shared_ptr<GraphicsProgram> program [[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {return false;};
+    virtual bool initRender(GraphicsProgram *program [[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {return false;};
 
-    virtual void renderFrame(std::shared_ptr<GraphicsProgram> program [[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {};
-
-    virtual bool cleanupRender(std::shared_ptr<GraphicsProgram> program [[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {return false;};
+    virtual bool cleanupRender(GraphicsProgram *program [[gnu::unused]], std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) {return false;};
 
     std::string getName() const override {
         return "This object is not meant to be used";
@@ -163,7 +161,7 @@ class RenderMethodRegister : RenderMethodInterface {
 
 
 public:
-    RenderMethodRegister(std::string const &s) : RenderMethodInterface(nullptr) {
+    RenderMethodRegister(std::string const &s) : RenderMethodInterface(nullptr, nullptr) {
         getMap()->insert(std::make_pair(s, registration<T>()));
     }
 };
