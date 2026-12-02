@@ -32,6 +32,7 @@ static const int SKIP_LOD_LEVEL = 9999;
 #include "GameObjects/Players/Player.h"
 #include "SDL3Helper.h"
 #include "Graphics/GraphicsPipeline.h"
+#include "Graphics/WorldRenderHolder.h"
 #include "Attachable.h"
 #include "PhysicalRenderable.h"
 #include "VisibilityRequest.h"
@@ -109,6 +110,7 @@ class World {
     friend class Editor;
     friend class PreviewRenderer; //Editor's asset-browser/bone-exposure preview rendering, tightly coupled the same way Editor is
     friend class VisibilityManager;
+    friend class WorldRenderHolder;
 public:
     struct PlayerInfo {
         enum class Types {
@@ -297,7 +299,7 @@ private:
     AIMovementGrid *grid = nullptr;
     SkyBox *sky = nullptr;
     GraphicsInterface* graphicsWrapper;
-    PipelineRenderContext renderContext;
+    WorldRenderHolder worldRenderSource;
     ALHelper *alHelper;
     std::string name;
     std::string loadingImage;
@@ -506,24 +508,11 @@ private:
      */
     void clearWorldRefsBeforeAttachment(PhysicalRenderable *attachment, bool removeChildren, bool forRemoval);
 
-    void ImGuiFrameSetup(std::shared_ptr<GraphicsProgram> graphicsProgram, const PipelineRenderContext &context [[gnu::unused]]);
-
-    void renderLight(const PipelineRenderContext::CameraEntry &cameraEntry, const std::shared_ptr<GraphicsProgram> &renderProgram) const;
-    void renderParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
-    void renderGPUParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
-    void renderGUIImages(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
-    void renderGUITexts(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
-    void renderSky(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
-    void renderDebug(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
+    void ImGuiFrameSetup(const std::shared_ptr<GraphicsProgram> &graphicsProgram);
 
 
     std::vector<std::shared_ptr<GraphicsProgram>> getAllAvailablePrograms();
     void getAllAvailableProgramsRecursive(const AssetTreeManager::AvailableAssetsNode * currentNode, std::vector<std::shared_ptr<GraphicsProgram>> &programs);
-
-    void renderCameraByTag(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context) const;
-    PipelineRenderContext& fillRenderContext(const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder);
-    static const RenderList* findRenderListForTags(const std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher> &renderLists,
-                                                   const std::vector<HashUtil::HashedString> &tags);
 
 public:
     ~World();

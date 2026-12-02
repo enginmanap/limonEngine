@@ -214,12 +214,7 @@ bool SDL3Helper::loadCustomTriggers(const std::string &fileName) {
 }
 
 bool SDL3Helper::isBuiltInRenderMethodName(const std::string &methodName) {
-    for (const RenderMethods::BuiltInRenderMethod &builtInMethod : RenderMethods::getBuiltInRenderMethods()) {
-        if (builtInMethod.name == methodName) {
-            return true;
-        }
-    }
-    return false;
+    return RenderMethods::isBuiltInRenderMethodName(methodName);
 }
 
 bool SDL3Helper::loadPlayerExtensions(SDL_SharedObject *objectHandle) const {
@@ -318,7 +313,7 @@ bool SDL3Helper::loadRenderMethods(SDL_SharedObject *objectHandle, const std::st
         registerFunction(&elements);
         //now add this elements to registered map
         for (auto it = elements.begin(); it != elements.end(); it++) {
-            if (isBuiltInRenderMethodName(it->first)) {//plugins are looked up first, it would replace the built in one in every pipeline
+            if (isBuiltInRenderMethodName(it->first)) {//built-ins share the registry, it would replace the built in one in every pipeline
                 std::cerr << fileName << " registers RenderMethod " << it->first << ", the name of a built in render method. Rename it, it is not registered." << std::endl;
                 continue;
             }

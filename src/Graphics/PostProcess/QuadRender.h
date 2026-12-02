@@ -14,7 +14,6 @@
 
 class GraphicsInterface;
 class GraphicsProgram;
-class PipelineRenderContext;
 
 class QuadRender {
     uint32_t vao, ebo;
@@ -25,7 +24,7 @@ protected:
 public:
     QuadRender(GraphicsInterface* graphicsWrapper);
 
-    void render(std::shared_ptr<GraphicsProgram> renderProgram, const PipelineRenderContext &context [[gnu::unused]]);
+    void render(const std::shared_ptr<GraphicsProgram> &renderProgram);
 
 };
 

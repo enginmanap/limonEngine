@@ -98,10 +98,7 @@ public:
 
     //built on each call, plugins can register render methods after a pipeline is made
     static std::vector<std::string> getRenderMethodNames() {
-        std::vector<std::string> names;
-        for (const RenderMethods::BuiltInRenderMethod &builtInMethod : RenderMethods::getBuiltInRenderMethods()) {
-            names.push_back(builtInMethod.name);
-        }
+        std::vector<std::string> names = RenderMethods::getUnregisteredRenderMethodNames();
         std::vector<std::string> pluginNames = RenderMethodInterface::getRenderMethodNames();
         names.insert(names.end(), pluginNames.begin(), pluginNames.end());
         return names;

@@ -18,6 +18,15 @@ public:
     virtual uint32_t getLightLayer(uint32_t renderListIndex) const = 0;//the cascade, 0 for point lights
     virtual RenderOrder getRenderOrder() const = 0;//what the stage asks for, back to front when it blends. begin can still use either
 
+    //world content, drawn with the render method's own program
+    virtual void drawSky() const = 0;
+    virtual void drawGUIImages() const = 0;
+    virtual void drawGUITexts() const = 0;
+    virtual void drawParticleEmitters() const = 0;
+    virtual void drawGPUParticleEmitters() const = 0;
+    virtual void drawDebugInformation() const = 0;
+    virtual void drawFullScreenQuad() const = 0;
+
 protected:
     virtual ~RenderContext() = default;
 };

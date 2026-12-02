@@ -50,7 +50,7 @@ void RenderListIteration::begin(RenderOrder renderOrder, RenderGrouping renderGr
     if (data->drawDataSet.usedDrawDataCount != 0) {
         if (renderOrder == RenderOrder::BACK_TO_FRONT) {
             state.drawOrder = &data->getBackToFrontOrder();
-        } else if (renderGrouping == RenderGrouping::MERGED_MATERIALS) {
+        } else if (renderGrouping == RenderGrouping::BY_MESH_IGNORING_MATERIALS) {
             state.drawOrder = &data->getMaterialMergedOrder();
         }
     }
@@ -69,21 +69,6 @@ void RenderListIteration::end() {
 void RenderListIteration::exitIfOpen(const char *operation) {
     if (openIteration != nullptr) {
         std::cerr << "Render list iteration is still open during " << operation << "!" << std::endl;
-        exit(-1);
-    }
-}
-
-void RenderListIteration::exitIfNotOnStep() const {
-    if (!state.onStep) {
-        std::cerr << "Render list iteration used before next() or after it returned false!" << std::endl;
-        exit(-1);
-    }
-}
-
-void RenderListIteration::exitIfNoMaterial() const {
-    exitIfNotOnStep();
-    if (!hasMaterial()) {
-        std::cerr << "Render list iteration with merged materials has no material to use!" << std::endl;
         exit(-1);
     }
 }
@@ -115,7 +100,7 @@ bool RenderListIteration::fillNextBatch() {
         //If the draw has more instances than a whole batch, this splits it into pieces that fit
         const uint32_t pieceInstanceCount = std::min(remainingInstanceCount, freeSlotCount);
         bool mergesWithPrevious = false;
-        if (state.renderGrouping == RenderGrouping::MERGED_MATERIALS && !pendingDraws.empty()) {
+        if (state.renderGrouping == RenderGrouping::BY_MESH_IGNORING_MATERIALS && !pendingDraws.empty()) {
             const RenderListData::DrawData& previousDraw = data->drawDataSet.drawDataList[pendingDraws.back().drawIndex];
             mergesWithPrevious = previousDraw.mesh == draw.mesh && previousDraw.lod == draw.lod;
         }
@@ -148,7 +133,7 @@ bool RenderListIteration::next() {
     }
     if (state.onStep) {
         state.previousStepMaterial = getDrawData().material.get();
-        if (state.renderGrouping == RenderGrouping::PER_OBJECT && state.objectInPendingDraw + 1 < getPendingDraw().instanceCount) {
+        if (state.renderGrouping == RenderGrouping::EACH_OBJECT_SEPARATELY && state.objectInPendingDraw + 1 < getPendingDraw().instanceCount) {
             ++state.objectInPendingDraw;
             return true;
         }
@@ -166,12 +151,15 @@ bool RenderListIteration::next() {
 }
 
 void RenderListIteration::draw(GraphicsProgram *program) {
-    exitIfNotOnStep();
     const RenderListData::PendingDraw& pendingDraw = getPendingDraw();
     const RenderListData::DrawData& draw = getDrawData();
     const bool animationState = !forceNotAnimated && pendingDraw.isAnimated;
     const bool programChanged = state.lastProgram != program;
     if (programChanged) {
+        if (program->isMaterialRequired() && state.renderGrouping == RenderGrouping::BY_MESH_IGNORING_MATERIALS) {//the grouping is fixed for the walk, so once per program is enough
+            std::cerr << "Mesh instance groups ignoring materials have no material for a program that needs one!" << std::endl;
+            exit(-1);
+        }
         state.lastProgram = program;
         state.boundMaterial = nullptr;
     }
@@ -180,7 +168,6 @@ void RenderListIteration::draw(GraphicsProgram *program) {
         state.lastAnimationState = animationState;
     }
     if (program->isMaterialRequired()) {
-        exitIfNoMaterial();
         if (state.boundMaterial != draw.material.get()) {
             draw.material->activateTextures(graphicsWrapper);
             state.boundMaterial = draw.material.get();
@@ -190,52 +177,43 @@ void RenderListIteration::draw(GraphicsProgram *program) {
     program->setUniform(MODEL_INDEX_OFFSET, (int)(pendingDraw.batchIndicesOffset + state.objectInPendingDraw));
     graphicsWrapper->renderInstanced(program->getID(), draw.mesh->getVao(), draw.mesh->getEbo(),
                                      draw.mesh->getTriangleCount()[draw.lod] * 3,
-                                     draw.mesh->getOffsets()[draw.lod], getObjectCount());
+                                     draw.mesh->getOffsets()[draw.lod],
+                                     state.renderGrouping == RenderGrouping::EACH_OBJECT_SEPARATELY ? 1 : pendingDraw.instanceCount);
 }
 
-bool RenderListIteration::hasMaterial() const {
-    return state.renderGrouping != RenderGrouping::MERGED_MATERIALS;
-}
-
-bool RenderListIteration::isMaterialChanged() const {
-    exitIfNoMaterial();
+bool RenderListIteration::isMaterialDifferentFromPreviousGroup() const {
     return state.previousStepMaterial != getDrawData().material.get();
 }
 
 const char* RenderListIteration::getMaterialName() const {
-    exitIfNoMaterial();
     getDrawData().material->copyName(materialName);
     return materialName.c_str();
 }
 
-uint32_t RenderListIteration::getMaterialIndex() const {
-    exitIfNoMaterial();
+uint32_t RenderListIteration::getMaterialIndexInUBO() const {
     return getDrawData().material->getMaterialIndex();
 }
 
 const char* RenderListIteration::getMeshName() const {
-    exitIfNotOnStep();
     return getDrawData().mesh->getName().c_str();
 }
 
 uint32_t RenderListIteration::getLod() const {
-    exitIfNotOnStep();
     return getDrawData().lod;
 }
 
 bool RenderListIteration::isAnimated() const {
-    exitIfNotOnStep();
     return getPendingDraw().isAnimated;
 }
 
 uint32_t RenderListIteration::getObjectCount() const {
-    exitIfNotOnStep();
-    return state.renderGrouping == RenderGrouping::PER_OBJECT ? 1 : getPendingDraw().instanceCount;
+    return state.renderGrouping == RenderGrouping::EACH_OBJECT_SEPARATELY ? 1 : getPendingDraw().instanceCount;
 }
 
-uint32_t RenderListIteration::getObjectID(uint32_t objectIndex) const {
-    if (objectIndex >= getObjectCount()) {
-        std::cerr << "Render list iteration step has " << getObjectCount() << " objects, " << objectIndex << " was requested!" << std::endl;
+uint32_t RenderListIteration::getWorldObjectID(uint32_t objectIndex) const {
+    const uint32_t objectCount = getObjectCount();
+    if (objectIndex >= objectCount) {//the index is the plugin's
+        std::cerr << "Mesh instance group has " << objectCount << " objects, " << objectIndex << " was requested!" << std::endl;
         exit(-1);
     }
     return data->batchIndices[getPendingDraw().batchIndicesOffset + state.objectInPendingDraw + objectIndex].x;

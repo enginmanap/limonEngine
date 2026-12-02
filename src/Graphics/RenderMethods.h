@@ -15,6 +15,7 @@
 #include "../GameObjects/Light.h"
 #include "GraphicsPipelineStage.h"
 #include "PipelineRenderContext.h"
+#include "WorldRenderHolder.h"
 
 
 class RenderMethods {
@@ -128,59 +129,8 @@ public:
         }
     };
 private:
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderParticleEmitters;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderGPUParticleEmitters;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderGUITexts;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderGUIImages;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderSky;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderEditor;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderDebug;
-
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderQuad;//For offscreen stuff
-
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderCameraByTag;//For 3d rendering
-
-    std::function<PipelineRenderContext&(const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> fillRenderContext;
+    WorldRenderHolder* worldRenderSource = nullptr;
     LimonAPI* limonAPI = nullptr;//For plugin render methods
-
-    //These methods are not exposed to the interface
-    //They are also not possible to add to render pipeline, so a method should be created and assigned.
-    std::function<void(const PipelineRenderContext::CameraEntry&, const std::shared_ptr<GraphicsProgram>&)> renderLight;
-
-    /**
-     * Always returns a method, even if not found. If not found, the parameter is set to false.
-     * @param name      Method name to search for
-     * @param found     Is the method found
-     * @return          The given method, or noop method
-     */
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> getRenderMethodByName(const std::string& name, bool& found, uint32_t& priority) const {
-        found = false;
-        for (const BuiltInRenderMethod &builtInMethod : getBuiltInRenderMethods()) {
-            if (name != builtInMethod.name) {
-                continue;
-            }
-            priority = builtInMethod.priority;
-            if (builtInMethod.method != nullptr) {
-                found = true;
-                return this->*builtInMethod.method;
-            }
-            if (name == "None") {
-                found = true;
-                std::cerr << "Building graphics pipeline with empty method, are you sure that was set correctly?" << std::endl;
-            }
-            break;//the shadow methods are built by getRenderMethodAll*Lights, they need the stage
-        }
-        return [](const std::shared_ptr<GraphicsProgram>& notUsed[[gnu::unused]], const PipelineRenderContext &context [[gnu::unused]]){};//this is returned for both None and not found
-    }
-
-    RenderMethod getBuiltInRenderMethod(const std::string& methodName, const std::shared_ptr<GraphicsProgram>& glslProgram, bool& isFound) const {
-        uint32_t priority = 0;
-        std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> method = getRenderMethodByName(methodName, isFound, priority);
-        if(!isFound) {
-            return RenderMethod("NotFound", priority, nullptr, method, nullptr, glslProgram);
-        }
-        return RenderMethod(methodName, priority, nullptr, method, nullptr, glslProgram);
-    }
 
 public:
     LimonAPI* getLimonAPI() const {
@@ -189,40 +139,29 @@ public:
 
     //clear it after the call, a plugin may leave its walk open
     PipelineRenderContext& fillRenderContextFor(const RenderMethod &renderMethod) const {
-        return fillRenderContext(renderMethod.getCameraName(), renderMethod.getRenderTags(), renderMethod.getRenderOrder());
+        return worldRenderSource->fillRenderContext(renderMethod.getCameraName(), renderMethod.getRenderTags(), renderMethod.getRenderOrder(), renderMethod.getGlslProgram());
     }
 
-    struct BuiltInRenderMethod {
-        std::string name;
-        uint32_t priority;
-        std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> RenderMethods::* method;//null for None and the shadow methods
-    };
-
-    //the editor lists these and the loader finds them here, so a name can't be offered that doesn't load
-    static const std::vector<BuiltInRenderMethod>& getBuiltInRenderMethods() {
-        static const std::vector<BuiltInRenderMethod> builtInRenderMethods = {
-                {"None",                         0,  nullptr},
-                {"All point shadows",            1,  nullptr},
-                {"All directional shadows",      2,  nullptr},
-                {"Render Tagged Objects",        5,  &RenderMethods::renderCameraByTag},
-                {"Render quad",                  10, &RenderMethods::renderQuad},
-                {"Render Particle Emitters",     13, &RenderMethods::renderParticleEmitters},
-                {"Render GPU Particle Emitters", 14, &RenderMethods::renderGPUParticleEmitters},
-                {"Render Sky",                   20, &RenderMethods::renderSky},
-                {"Render GUI Images",            21, &RenderMethods::renderGUIImages},
-                {"Render GUI Texts",             22, &RenderMethods::renderGUITexts},
-                {"Render Debug Information",     24, &RenderMethods::renderDebug},
-                {"Render Editor",                90, &RenderMethods::renderEditor},
-        };
-        return builtInRenderMethods;
+    //the ones not in the registry, the shadow methods are built by getRenderMethodAll*Lights because they need the stage
+    static const std::vector<std::string>& getUnregisteredRenderMethodNames() {
+        static const std::vector<std::string> unregisteredNames = {"None", "All point shadows", "All directional shadows"};
+        return unregisteredNames;
     }
+
+    static bool isBuiltInRenderMethodName(const std::string &methodName);//in RenderMethods.cpp, next to the registrations
 
     RenderMethod getRenderMethod(GraphicsInterface* graphicsInterface, const std::string& methodName, const std::shared_ptr<GraphicsProgram>& glslProgram, bool& isFound) const {
-        std::vector<std::string> pluginMethodNames = RenderMethodInterface::getRenderMethodNames();
-        if (std::find(pluginMethodNames.begin(), pluginMethodNames.end(), methodName) != pluginMethodNames.end()) {
+        isFound = false;
+        if (methodName == "None") {
+            isFound = true;
+            std::cerr << "Building graphics pipeline with empty method, are you sure that was set correctly?" << std::endl;
+            return RenderMethod(methodName, 0, nullptr, [](const std::shared_ptr<GraphicsProgram>& notUsed[[gnu::unused]], const PipelineRenderContext &context [[gnu::unused]]){}, nullptr, glslProgram);
+        }
+        {
             //one instance per use, two stages sharing one would run initRender twice on the same state
             std::shared_ptr<RenderMethodInterface> methodInterface(RenderMethodInterface::createRenderMethodInterfaceInstance(methodName, graphicsInterface, limonAPI));
             if(methodInterface != nullptr) {
+                isFound = true;
                 return RenderMethod(methodName,
                                     methodInterface->getPriority(),
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::vector<LimonTypes::GenericParameter> & params)
@@ -234,11 +173,8 @@ public:
                                     glslProgram
                 );
             }
-            std::cerr << "Dynamic render method found but instance creation failed, check API doc for proper register steps." << std::endl;
         }
-
-        //if we hit here, no dynamic match found, search for built in
-        return getBuiltInRenderMethod(methodName, glslProgram, isFound);
+        return RenderMethod("NotFound", 0, nullptr, [](const std::shared_ptr<GraphicsProgram>& notUsed[[gnu::unused]], const PipelineRenderContext &context [[gnu::unused]]){}, nullptr, glslProgram);
     }
 
     RenderMethod getRenderMethodAllDirectionalLights(std::shared_ptr<GraphicsPipelineStage> &stage, std::shared_ptr<Texture> &layeredDepthMap,
@@ -246,10 +182,11 @@ public:
                                                      OptionsUtil::Options *options) const {
 
         OptionsUtil::Options::Option<long> optionNewSet = options->getOption<long>(HASH("shadow_cascadeCount"));
+        WorldRenderHolder* source = worldRenderSource;//RenderMethods is copied around, so not through this
         return RenderMethod("All directional shadows",
                             2,
                             nullptr,
-                            [=](const std::shared_ptr<GraphicsProgram> &renderProgram, const PipelineRenderContext &context) {
+                            [stage, layeredDepthMap, optionNewSet, source](const std::shared_ptr<GraphicsProgram> &renderProgram, const PipelineRenderContext &context) {
                                 long cascadeCount = optionNewSet.get();
                                 int32_t directionalLightIndex = -1;
                                 for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
@@ -264,7 +201,7 @@ public:
                                         continue;
                                     }
                                     stage->setOutput(GraphicsInterface::FrameBufferAttachPoints::DEPTH, layeredDepthMap, false, cameraEntry.lightLayer);
-                                    renderLight(cameraEntry, renderProgram);
+                                    source->drawLight(cameraEntry, renderProgram);
                                 }
 
                             },
@@ -274,12 +211,13 @@ public:
     }
 
     RenderMethod getRenderMethodAllPointLights(const std::shared_ptr<GraphicsProgram>& glslProgram) const {
+        WorldRenderHolder* source = worldRenderSource;
         return RenderMethod("All point shadows",
                             1,
                             nullptr,
-                            [&] (const std::shared_ptr<GraphicsProgram> &renderProgram, const PipelineRenderContext &context) {
+                            [source] (const std::shared_ptr<GraphicsProgram> &renderProgram, const PipelineRenderContext &context) {
                                 for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
-                                    renderLight(context.getCameraEntry(entryIndex), renderProgram);
+                                    source->drawLight(context.getCameraEntry(entryIndex), renderProgram);
                                 }
                             },
                             nullptr,
