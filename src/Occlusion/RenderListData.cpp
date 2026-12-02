@@ -3,6 +3,7 @@
 //
 
 #include "RenderListData.h"
+#include "RenderListIteration.h"
 
 #include "../CullingEntry.h"
 #include "../Assets/ModelAsset.h"
@@ -87,80 +88,11 @@ void RenderListData::collectModelsNeedingPose(std::vector<uint32_t> &modelIds) c
     }
 }
 
-/**
- * Uploads the batch model indexes, and renders the batch
- *
- * Sharing AnimationState and Material state as minor optimisation, so next batch don't need to
- * set them again if no change
- */
-void RenderListData::processRenderBatch(GraphicsInterface *graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated,
-                            bool &lastAnimationState, std::shared_ptr<const Material> &lastMaterial) const {
-    if (pendingDraws.empty()) {
-        return;
-    }
-    graphicsWrapper->setModelIndexesUBO(batchIndices);
-    uint32_t materialSwitchCount = 0;
-    for (const PendingDraw &pendingDraw : pendingDraws) {
-        const DrawData& draw = drawDataSet.drawDataList[pendingDraw.drawIndex];
-        if (!forceNotAnimated && lastAnimationState != draw.isAnimated) {
-            renderProgram->setUniform("isAnimated", draw.isAnimated);
-            lastAnimationState = draw.isAnimated;
-        }
-        if (renderProgram->isMaterialRequired() && lastMaterial != draw.material) {
-            draw.material->activateTextures(graphicsWrapper);
-            ++materialSwitchCount;
-        }
-        lastMaterial = draw.material;
-        renderProgram->setUniform("modelIndexOffset", (int)pendingDraw.batchIndicesOffset);
-        graphicsWrapper->renderInstanced(renderProgram->getID(), draw.mesh->getVao(), draw.mesh->getEbo(),
-                                         draw.mesh->getTriangleCount()[draw.lod] * 3,
-                                         draw.mesh->getOffsets()[draw.lod], pendingDraw.instanceCount);
-    }
-    graphicsWrapper->reportBatch(materialSwitchCount);
-    pendingDraws.clear();
-    batchIndices.clear();
-}
-
 void RenderListData::render(GraphicsInterface *graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated) const {
-    if (drawDataSet.usedDrawDataCount == 0) {
-        return;
+    RenderListIteration iteration(*this, graphicsWrapper, forceNotAnimated);
+    while (iteration.next()) {
+        iteration.draw(renderProgram.get());
     }
-    bool lastAnimationState = false;
-    if (forceNotAnimated) {
-        renderProgram->setUniform("isAnimated", false);
-    } else {
-        lastAnimationState = drawDataSet.drawDataList[0].isAnimated;
-        renderProgram->setUniform("isAnimated", lastAnimationState);
-    }
-
-    const uint32_t batchCapacity = graphicsWrapper->getModelIndexBatchCapacity();
-    std::shared_ptr<const Material> lastMaterial = nullptr;
-    batchIndices.clear();
-    pendingDraws.clear();
-
-    // instead of updating the model indice ubo for each draw, we fill it with as many draws as fit and write once.
-    // otherwise each ubo write creates a flush/block.
-    for (DrawDataListIndex drawIndex = 0; drawIndex < drawDataSet.usedDrawDataCount; ++drawIndex) {
-        const DrawData& draw = drawDataSet.drawDataList[drawIndex];
-        uint32_t consumedInstanceCount = 0;
-        while (consumedInstanceCount < draw.instanceCount) {
-            uint32_t remainingInstanceCount = draw.instanceCount - consumedInstanceCount;
-            uint32_t freeSlotCount = batchCapacity - (uint32_t)batchIndices.size();
-            if (remainingInstanceCount > freeSlotCount && !batchIndices.empty()) {
-                // This draw's instances don't fit the batch anymore, so render and empty the batch so they would fit
-                processRenderBatch(graphicsWrapper, renderProgram, forceNotAnimated, lastAnimationState, lastMaterial);
-                freeSlotCount = batchCapacity;
-            }
-            //If the draw has more instances than a whole batch, this splits it into pieces that fit
-            uint32_t pieceInstanceCount = std::min(remainingInstanceCount, freeSlotCount);
-            pendingDraws.push_back(PendingDraw{drawIndex, (uint32_t)batchIndices.size(), pieceInstanceCount});
-
-            const std::vector<glm::uvec4>::const_iterator pieceStart = finalizedData.allDrawInstancesHolder.begin() + draw.firstInstance + consumedInstanceCount;
-            batchIndices.insert(batchIndices.end(), pieceStart, pieceStart + pieceInstanceCount);
-            consumedInstanceCount += pieceInstanceCount;
-        }
-    }
-    processRenderBatch(graphicsWrapper, renderProgram, forceNotAnimated, lastAnimationState, lastMaterial);
 }
 
 void RenderListData::clear() {

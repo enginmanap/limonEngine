@@ -23,7 +23,7 @@
  * A finalized list is never changed, the next change starts again from clear(). An out of order call exits.
  *
  * The data and the code are in RenderListInternals: RenderListData holds the list and what reads it in each
- * state, RenderListFinalizer step 3. This class only checks the order of the calls. Every call here must stay
+ * state, RenderListFinalizer step 3, RenderListIteration step 4. This class only checks the order of the calls. Every call here must stay
  * in the header and force inlined, or it adds a call per add.
  */
 class RenderList {

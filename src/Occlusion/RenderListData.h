@@ -19,7 +19,7 @@ class Material;
 struct CullingEntry;
 class RenderList;
 
-//the insides of RenderList, everything in here is private and only RenderList and RenderListFinalizer are friends
+//the insides of RenderList, everything in here is private and only RenderList, RenderListFinalizer and RenderListIteration are friends
 namespace RenderListInternals {
 
 constexpr uint32_t bitsToHold(uint64_t valueCount) {
@@ -40,11 +40,13 @@ constexpr uint32_t bitsToHold(uint64_t valueCount) {
  * - finalized (RenderListFinalizer ran): drawDataList is in render order, and every draw's instances sit
  *   together in allDrawInstancesHolder, in the same order as the draws. The lookup table and the requests are
  *   stale, nothing reads them until clear.
- * - render walks drawDataList front to back and copies each draw's range into batches for the model index UBO.
+ * - RenderListIteration walks drawDataList front to back and copies each draw's range into batches for the model
+ *   index UBO. render is one such walk.
  */
 class RenderListData {
     friend class ::RenderList;
     friend class RenderListFinalizer;
+    friend class RenderListIteration;
 
     //one band per LOD level, drawn finest first
     static constexpr uint32_t LOD_BAND_COUNT = 16;
@@ -82,7 +84,7 @@ class RenderListData {
     };
 
     /**
-     * The part of one DrawData's instances that sits in the current batch. render collects these so a batch's
+     * The part of one DrawData's instances that sits in the current batch. RenderListIteration collects these so a batch's
      * instances go to the model index UBO in one write instead of one per draw.
      *
      * A DrawData with more instances than a batch holds becomes several of these, in consecutive batches.
@@ -111,9 +113,9 @@ class RenderListData {
         std::vector<glm::uvec4> allDrawInstancesHolder;//render order, contiguous per DrawData. writes: RenderListFinalizer, clear  reads: render, collectModelsNeedingPose
     };
 
-    //render scratch, mutable because render is const. Members so a frame doesn't allocate
-    mutable std::vector<glm::uvec4> batchIndices;//instances of the current batch. writes: render, processRenderBatch  reads: processRenderBatch
-    mutable std::vector<PendingDraw> pendingDraws;//draws of the current batch. writes: render, processRenderBatch  reads: processRenderBatch
+    //iteration scratch, mutable because iterating is const. Members so a frame doesn't allocate
+    mutable std::vector<glm::uvec4> batchIndices;//instances of the current batch. writes and reads: RenderListIteration
+    mutable std::vector<PendingDraw> pendingDraws;//draws of the current batch. writes and reads: RenderListIteration
 
     //clear() keeps every vector's capacity, the next tick fills the same memory
     DrawDataSet drawDataSet;
@@ -130,9 +132,6 @@ class RenderListData {
                                                   const std::shared_ptr<const Material> &material, const std::shared_ptr<MeshAsset> &meshAsset);
     static void updateDrawData(DrawData &draw, const CullingEntry &cullingEntry, uint32_t lod, float maxDepth);
     static void appendDrawInstanceRequest(BuildData &buildData, DrawDataListIndex drawIndex, const glm::uvec4 &instance);
-
-    void processRenderBatch(GraphicsInterface* graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated,
-                    bool &lastAnimationState, std::shared_ptr<const Material> &lastMaterial) const;
 
     void addMeshMaterial(const std::shared_ptr<const Material> &material, const std::shared_ptr<MeshAsset> &meshAsset, const CullingEntry &cullingEntry, uint32_t lod, float maxDepth, int32_t rigIdOverride);
     void collectModelsNeedingPose(std::vector<uint32_t> &modelIds) const;
