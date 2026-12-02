@@ -88,8 +88,61 @@ void RenderListData::collectModelsNeedingPose(std::vector<uint32_t> &modelIds) c
     }
 }
 
+//std::sort comparator
+bool RenderListData::sameMeshTogether(const DrawOrderKey &left, const DrawOrderKey &right) {
+    if (left.band != right.band) {
+        return left.band < right.band;
+    }
+    return left.meshRenderListId < right.meshRenderListId;
+}
+
+//std::sort comparator
+bool RenderListData::nearestFirst(const DrawOrderKey &left, const DrawOrderKey &right) {
+    if (left.band != right.band) {
+        return left.band < right.band;
+    }
+    if (left.depth != right.depth) {
+        return left.depth > right.depth;
+    }
+    if (left.meshRenderListId != right.meshRenderListId) {
+        return left.meshRenderListId < right.meshRenderListId;
+    }
+    return left.drawIndex < right.drawIndex;
+}
+
+const std::vector<RenderListData::DrawDataListIndex>& RenderListData::getMaterialMergedOrder() const {
+    if (!materialMergedOrder.empty()) {
+        return materialMergedOrder;
+    }
+    drawOrderKeys.clear();
+    for (DrawDataListIndex drawIndex = 0; drawIndex < drawDataSet.usedDrawDataCount; ++drawIndex) {
+        const DrawData& draw = drawDataSet.drawDataList[drawIndex];
+        drawOrderKeys.push_back(DrawOrderKey{drawOrderBand(draw.lod, draw.neverSimplified), draw.mesh->getRenderListId(), draw.depth, drawIndex});
+    }
+    std::sort(drawOrderKeys.begin(), drawOrderKeys.end(), sameMeshTogether);
+    size_t spanBegin = 0;
+    while (spanBegin < drawOrderKeys.size()) {
+        size_t spanEnd = spanBegin;
+        float nearestDepth = std::numeric_limits<float>::lowest();
+        while (spanEnd < drawOrderKeys.size() && !sameMeshTogether(drawOrderKeys[spanBegin], drawOrderKeys[spanEnd])) {
+            nearestDepth = std::max(nearestDepth, drawOrderKeys[spanEnd].depth);
+            ++spanEnd;
+        }
+        for (size_t position = spanBegin; position < spanEnd; ++position) {
+            drawOrderKeys[position].depth = nearestDepth;
+        }
+        spanBegin = spanEnd;
+    }
+    std::sort(drawOrderKeys.begin(), drawOrderKeys.end(), nearestFirst);
+    for (const DrawOrderKey& drawOrderKey : drawOrderKeys) {
+        materialMergedOrder.push_back(drawOrderKey.drawIndex);
+    }
+    return materialMergedOrder;
+}
+
 void RenderListData::render(GraphicsInterface *graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated) const {
-    RenderListIteration iteration(*this, graphicsWrapper, forceNotAnimated);
+    const RenderGrouping renderGrouping = renderProgram->isMaterialRequired() ? RenderGrouping::PER_MATERIAL : RenderGrouping::MERGED_MATERIALS;
+    RenderListIteration iteration(*this, graphicsWrapper, renderGrouping, forceNotAnimated);
     while (iteration.next()) {
         iteration.draw(renderProgram.get());
     }
@@ -105,6 +158,7 @@ void RenderListData::clear() {
     buildData.drawDataListIndexBy_LodBand_MaterialSlot_MeshRenderListId.clear();
     buildData.drawInstanceRequests.clear();
     finalizedData.allDrawInstancesHolder.clear();
+    materialMergedOrder.clear();
 }
 
 }

@@ -15,11 +15,15 @@ namespace RenderListInternals {
 static const std::string IS_ANIMATED = "isAnimated";
 static const std::string MODEL_INDEX_OFFSET = "modelIndexOffset";
 
-RenderListIteration::RenderListIteration(const RenderListData &data, GraphicsInterface *graphicsWrapper, bool forceNotAnimated)
+RenderListIteration::RenderListIteration(const RenderListData &data, GraphicsInterface *graphicsWrapper, RenderGrouping renderGrouping, bool forceNotAnimated)
         : data(&data), graphicsWrapper(graphicsWrapper), forceNotAnimated(forceNotAnimated) {
     data.batchIndices.clear();
     data.pendingDraws.clear();
+    state.renderGrouping = renderGrouping;
     state.batchCapacity = graphicsWrapper->getModelIndexBatchCapacity();
+    if (renderGrouping == RenderGrouping::MERGED_MATERIALS && data.drawDataSet.usedDrawDataCount != 0) {
+        state.drawOrder = &data.getMaterialMergedOrder();
+    }
 }
 
 void RenderListIteration::closeBatch() {
@@ -39,7 +43,7 @@ bool RenderListIteration::fillNextBatch() {
     std::vector<glm::uvec4>& batchIndices = data->batchIndices;
     std::vector<RenderListData::PendingDraw>& pendingDraws = data->pendingDraws;
     while (state.nextOrderPosition < data->drawDataSet.usedDrawDataCount) {
-        const RenderListData::DrawDataListIndex drawIndex = state.nextOrderPosition;
+        const RenderListData::DrawDataListIndex drawIndex = state.drawOrder == nullptr ? state.nextOrderPosition : (*state.drawOrder)[state.nextOrderPosition];
         const RenderListData::DrawData& draw = data->drawDataSet.drawDataList[drawIndex];
         const uint32_t remainingInstanceCount = draw.instanceCount - state.consumedInstanceCount;
         const uint32_t freeSlotCount = state.batchCapacity - (uint32_t)batchIndices.size();
@@ -48,7 +52,17 @@ bool RenderListIteration::fillNextBatch() {
         }
         //If the draw has more instances than a whole batch, this splits it into pieces that fit
         const uint32_t pieceInstanceCount = std::min(remainingInstanceCount, freeSlotCount);
-        pendingDraws.push_back(RenderListData::PendingDraw{drawIndex, (uint32_t)batchIndices.size(), pieceInstanceCount});
+        bool mergesWithPrevious = false;
+        if (state.renderGrouping == RenderGrouping::MERGED_MATERIALS && !pendingDraws.empty()) {
+            const RenderListData::DrawData& previousDraw = data->drawDataSet.drawDataList[pendingDraws.back().drawIndex];
+            mergesWithPrevious = previousDraw.mesh == draw.mesh && previousDraw.lod == draw.lod;
+        }
+        if (mergesWithPrevious) {
+            pendingDraws.back().instanceCount += pieceInstanceCount;//its instances end where this piece starts
+            pendingDraws.back().isAnimated = pendingDraws.back().isAnimated || draw.isAnimated;
+        } else {
+            pendingDraws.push_back(RenderListData::PendingDraw{drawIndex, (uint32_t)batchIndices.size(), pieceInstanceCount, draw.isAnimated});
+        }
         const std::vector<glm::uvec4>::const_iterator pieceStart = data->finalizedData.allDrawInstancesHolder.begin() + draw.firstInstance + state.consumedInstanceCount;
         batchIndices.insert(batchIndices.end(), pieceStart, pieceStart + pieceInstanceCount);
         state.consumedInstanceCount += pieceInstanceCount;
@@ -77,7 +91,7 @@ bool RenderListIteration::next() {
 void RenderListIteration::draw(GraphicsProgram *program) {
     const RenderListData::PendingDraw& pendingDraw = getPendingDraw();
     const RenderListData::DrawData& draw = getDrawData();
-    const bool animationState = !forceNotAnimated && draw.isAnimated;
+    const bool animationState = !forceNotAnimated && pendingDraw.isAnimated;
     const bool programChanged = state.lastProgram != program;
     if (programChanged) {
         state.lastProgram = program;

@@ -19,7 +19,8 @@
  * 3. finalize(): puts drawDataList in render order and lays the instances out behind it, its steps are on top of
  *    RenderListFinalizer
  * 4. render(), any number of times: drawDataList front to back, each DrawData is one instanced draw of its range
- *    of allDrawInstancesHolder. collectModelsNeedingPose reads the same finalized data
+ *    of allDrawInstancesHolder. A program without materials draws the neighbours that differ only by material as
+ *    one. collectModelsNeedingPose reads the same finalized data
  * A finalized list is never changed, the next change starts again from clear(). An out of order call exits.
  *
  * The data and the code are in RenderListInternals: RenderListData holds the list and what reads it in each

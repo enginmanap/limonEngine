@@ -16,6 +16,8 @@ class RenderListIteration {
     bool forceNotAnimated;
 
     struct IterationState {
+        RenderGrouping renderGrouping = RenderGrouping::PER_MATERIAL;
+        const std::vector<RenderListData::DrawDataListIndex>* drawOrder = nullptr;//nullptr means drawDataList as it is
         uint32_t batchCapacity = 0;
 
         //where the next batch starts
@@ -47,7 +49,7 @@ class RenderListIteration {
     }
 
 public:
-    RenderListIteration(const RenderListData &data, GraphicsInterface* graphicsWrapper, bool forceNotAnimated);
+    RenderListIteration(const RenderListData &data, GraphicsInterface* graphicsWrapper, RenderGrouping renderGrouping, bool forceNotAnimated);
     RenderListIteration(const RenderListIteration&) = delete;
     RenderListIteration& operator=(const RenderListIteration&) = delete;
 
