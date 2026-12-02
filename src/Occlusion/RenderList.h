@@ -7,6 +7,7 @@
 
 #include "RenderListData.h"
 #include "RenderListFinalizer.h"
+#include "RenderListIteration.h"
 #include "../Utils/ForceInline.h"
 
 /**
@@ -75,7 +76,13 @@ public:
         data.render(graphicsWrapper, renderProgram, forceNotAnimated, renderOrder);
     }
 
+    LIMON_FORCE_INLINE void setAsSource(RenderListInternals::RenderListIteration &iteration, GraphicsInterface* graphicsWrapper) const {
+        exitIfBuilding("iterated");
+        iteration.setSource(data, graphicsWrapper, false);
+    }
+
     LIMON_FORCE_INLINE void clear() {
+        RenderListInternals::RenderListIteration::exitIfOpen("a render list clear");//an object removed from a renderFrame ends up here
         data.clear();
         buildState = BuildState::EMPTY;
     }

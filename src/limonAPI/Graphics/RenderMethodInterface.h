@@ -11,6 +11,7 @@
 
 #include "limonAPI/LimonAPI.h"
 #include "limonAPI/Graphics/GraphicsProgram.h"
+#include "limonAPI/Graphics/RenderContext.h"
 
 class GraphicsInterface;
 
@@ -113,7 +114,8 @@ public:
     virtual bool initRender(GraphicsProgram *program[[gnu::unused]],
                             std::vector<LimonTypes::GenericParameter> parameters[[gnu::unused]]) { return true;};
 
-    virtual void renderFrame(GraphicsProgram *program[[gnu::unused]]) {};
+    //Only read through limonAPI here. Removing objects or changing the pipeline while a render list iteration is open exits
+    virtual void renderFrame(GraphicsProgram *program[[gnu::unused]], const RenderContext &context[[gnu::unused]]) {};
 
     virtual bool cleanupRender(GraphicsProgram *program[[gnu::unused]],
                                std::vector<LimonTypes::GenericParameter> parameters[[gnu::unused]]) { return true;};

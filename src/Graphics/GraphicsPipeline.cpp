@@ -35,7 +35,9 @@ void GraphicsPipeline::render() {
         for(auto& renderMethod:stageInfo.renderMethods) {
             RenderProfileScope methodScope(graphicsWrapper, renderMethod.getName(), renderMethod.getGlslProgram().get(),
                                            renderMethod.getCameraName(), renderMethod.getRenderTags());
-            renderMethod();
+            PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod);
+            renderMethod(context);
+            context.clear();
         }
     }
 }

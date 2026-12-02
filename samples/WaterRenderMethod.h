@@ -34,7 +34,7 @@ public:
 
     bool initRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters) override;
 
-    void renderFrame(GraphicsProgram *program) override;
+    void renderFrame(GraphicsProgram *program, const RenderContext &context) override;
 
     bool cleanupRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters) override;
 

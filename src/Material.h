@@ -277,6 +277,12 @@ public:
         return name;
     }
 
+    //reuses the memory of the target, getName allocates a new one
+    void copyName(std::string &target) const {
+        std::lock_guard<std::mutex> lock(nameMutex);
+        target = name;
+    }
+
     uint32_t getMaterialIndex() const {
         return materialIndex;
     }

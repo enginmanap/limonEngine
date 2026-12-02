@@ -12,9 +12,9 @@
 #include <algorithm>
 #include <limonAPI/Graphics/GraphicsProgram.h>
 #include <limonAPI/Graphics/RenderMethodInterface.h>
-#include <limonAPI/Graphics/RenderListInterface.h>
 #include "../GameObjects/Light.h"
 #include "GraphicsPipelineStage.h"
+#include "PipelineRenderContext.h"
 
 
 class RenderMethods {
@@ -26,7 +26,7 @@ public:
         std::vector<HashUtil::HashedString> renderTags;
         RenderOrder renderOrder = RenderOrder::FRONT_TO_BACK;
         std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::vector<LimonTypes::GenericParameter>&)> initializer;
-        std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]])> method;
+        std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> method;
         std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::vector<LimonTypes::GenericParameter>&)> finalizer;
         std::shared_ptr<GraphicsProgram> glslProgram;
         std::vector<LimonTypes::GenericParameter> parameters;
@@ -37,7 +37,7 @@ public:
         RenderMethod(std::string  name,
                      uint32_t priority,
                      std::function<void(const std::shared_ptr<GraphicsProgram> &, const std::vector<LimonTypes::GenericParameter> &)> initializer,
-                     std::function<void(const std::shared_ptr<GraphicsProgram> &, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]])> method,
+                     std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> method,
                      std::function<void(const std::shared_ptr<GraphicsProgram> &, const std::vector<LimonTypes::GenericParameter> &)> finalizer,
                      std::shared_ptr<GraphicsProgram> glslProgram) :
                      name(std::move(name)), initializer(std::move(initializer)), method(std::move(method)), finalizer(std::move(finalizer)),
@@ -48,7 +48,7 @@ public:
         }
 
     public:
-        void operator()() {
+        void operator()(const PipelineRenderContext& context) {
 #ifndef NDEBUG
         //only check on debug builds
             if(!isInitialized) {
@@ -59,7 +59,7 @@ public:
                 }
             }
 #endif
-            method(glslProgram, cameraName, renderTags, renderOrder);
+            method(glslProgram, context);
         }
 
         void initialize() {
@@ -112,6 +112,10 @@ public:
             return renderTags;
         }
 
+        RenderOrder getRenderOrder() const {
+            return renderOrder;
+        }
+
         void setRenderOrder(RenderOrder renderOrder) {
             this->renderOrder = renderOrder;
         }
@@ -124,24 +128,24 @@ public:
         }
     };
 private:
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderParticleEmitters;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderGPUParticleEmitters;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderGUITexts;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderGUIImages;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderSky;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderEditor;
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderDebug;
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderParticleEmitters;
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderGPUParticleEmitters;
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderGUITexts;
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderGUIImages;
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderSky;
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderEditor;
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderDebug;
 
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderQuad;//For offscreen stuff
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderQuad;//For offscreen stuff
 
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> renderCameraByTag;//For 3d rendering
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> renderCameraByTag;//For 3d rendering
 
+    std::function<PipelineRenderContext&(const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> fillRenderContext;
     LimonAPI* limonAPI = nullptr;//For plugin render methods
 
     //These methods are not exposed to the interface
     //They are also not possible to add to render pipeline, so a method should be created and assigned.
-    std::function<std::vector<size_t>(Light::LightTypes)> getLightsByType;
-    std::function<void(unsigned int, unsigned int, std::shared_ptr<GraphicsProgram>, const std::vector<HashUtil::HashedString> &)> renderLight;
+    std::function<void(const PipelineRenderContext::CameraEntry&, const std::shared_ptr<GraphicsProgram>&)> renderLight;
 
     /**
      * Always returns a method, even if not found. If not found, the parameter is set to false.
@@ -149,7 +153,7 @@ private:
      * @param found     Is the method found
      * @return          The given method, or noop method
      */
-    std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string &cameraName, const std::vector<HashUtil::HashedString> &, RenderOrder)> getRenderMethodByName(const std::string& name, bool& found, uint32_t& priority) const {
+    std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> getRenderMethodByName(const std::string& name, bool& found, uint32_t& priority) const {
         found = false;
         for (const BuiltInRenderMethod &builtInMethod : getBuiltInRenderMethods()) {
             if (name != builtInMethod.name) {
@@ -166,16 +170,12 @@ private:
             }
             break;//the shadow methods are built by getRenderMethodAll*Lights, they need the stage
         }
-        return [](const std::shared_ptr<GraphicsProgram>& notUsed[[gnu::unused]], const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]){};//this is returned for both None and not found
-    }
-
-    std::vector<size_t> getLightIndexes(Light::LightTypes lightType) const {
-        return getLightsByType(lightType);
+        return [](const std::shared_ptr<GraphicsProgram>& notUsed[[gnu::unused]], const PipelineRenderContext &context [[gnu::unused]]){};//this is returned for both None and not found
     }
 
     RenderMethod getBuiltInRenderMethod(const std::string& methodName, const std::shared_ptr<GraphicsProgram>& glslProgram, bool& isFound) const {
         uint32_t priority = 0;
-        std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]])> method = getRenderMethodByName(methodName, isFound, priority);
+        std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> method = getRenderMethodByName(methodName, isFound, priority);
         if(!isFound) {
             return RenderMethod("NotFound", priority, nullptr, method, nullptr, glslProgram);
         }
@@ -187,10 +187,15 @@ public:
         return limonAPI;
     }
 
+    //clear it after the call, a plugin may leave its walk open
+    PipelineRenderContext& fillRenderContextFor(const RenderMethod &renderMethod) const {
+        return fillRenderContext(renderMethod.getCameraName(), renderMethod.getRenderTags(), renderMethod.getRenderOrder());
+    }
+
     struct BuiltInRenderMethod {
         std::string name;
         uint32_t priority;
-        std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::string&, const std::vector<HashUtil::HashedString> &, RenderOrder)> RenderMethods::* method;//null for None and the shadow methods
+        std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> RenderMethods::* method;//null for None and the shadow methods
     };
 
     //the editor lists these and the loader finds them here, so a name can't be offered that doesn't load
@@ -222,8 +227,8 @@ public:
                                     methodInterface->getPriority(),
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::vector<LimonTypes::GenericParameter> & params)
                                     {return methodInterface->initRender(program.get(), params);},
-                                    [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]])
-                                    {return methodInterface->renderFrame(program.get());},
+                                    [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const PipelineRenderContext &context)
+                                    {return methodInterface->renderFrame(program.get(), context);},
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::vector<LimonTypes::GenericParameter> &params)
                                     {return methodInterface->cleanupRender(program.get(), params);},
                                     glslProgram
@@ -244,20 +249,22 @@ public:
         return RenderMethod("All directional shadows",
                             2,
                             nullptr,
-                            [=](const std::shared_ptr<GraphicsProgram> &renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder [[gnu::unused]]) {
+                            [=](const std::shared_ptr<GraphicsProgram> &renderProgram, const PipelineRenderContext &context) {
                                 long cascadeCount = optionNewSet.get();
-
-                                std::vector<size_t> lights = getLightIndexes(Light::LightTypes::DIRECTIONAL);
-                                if(lights.size() > 1) {
-                                    std::cerr << "only one directional light is supported since CSM, this will not work correctly" << std::endl;
-                                }
-                                if(lights.empty() ) {
-                                    return;
-                                }
-                                size_t lightId = lights[0];
-                                for (int i = 0; i < cascadeCount; ++i) {
-                                    stage->setOutput(GraphicsInterface::FrameBufferAttachPoints::DEPTH, layeredDepthMap, false, i);
-                                    renderLight(lightId, i, renderProgram, tags);
+                                int32_t directionalLightIndex = -1;
+                                for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
+                                    const PipelineRenderContext::CameraEntry& cameraEntry = context.getCameraEntry(entryIndex);
+                                    if (directionalLightIndex == -1) {
+                                        directionalLightIndex = cameraEntry.lightIndex;
+                                    } else if (cameraEntry.lightIndex != directionalLightIndex) {//entries come light by light, the first light's cascades are done
+                                        std::cerr << "only one directional light is supported since CSM, this will not work correctly" << std::endl;
+                                        break;
+                                    }
+                                    if ((long)cameraEntry.lightLayer >= cascadeCount) {//the light made its cameras with the count it had then
+                                        continue;
+                                    }
+                                    stage->setOutput(GraphicsInterface::FrameBufferAttachPoints::DEPTH, layeredDepthMap, false, cameraEntry.lightLayer);
+                                    renderLight(cameraEntry, renderProgram);
                                 }
 
                             },
@@ -270,10 +277,9 @@ public:
         return RenderMethod("All point shadows",
                             1,
                             nullptr,
-                            [&] (const std::shared_ptr<GraphicsProgram> &renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder [[gnu::unused]]) {
-                                std::vector<size_t> lights = getLightIndexes(Light::LightTypes::POINT);
-                                for (size_t light:lights) {
-                                    renderLight(light, 0, renderProgram, tags);
+                            [&] (const std::shared_ptr<GraphicsProgram> &renderProgram, const PipelineRenderContext &context) {
+                                for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
+                                    renderLight(context.getCameraEntry(entryIndex), renderProgram);
                                 }
                             },
                             nullptr,

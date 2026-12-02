@@ -103,6 +103,7 @@ void VisibilityManager::addCamera(Camera* camera) {
 }
 
 void VisibilityManager::removeCamera(Camera* camera) {
+    RenderListInternals::RenderListIteration::exitIfOpen("a camera removal");
     for (auto it = visibilityThreadPool.begin(); it != visibilityThreadPool.end(); ++it) {
         if (it->first->camera == camera) {
             it->first->running = false;
@@ -224,6 +225,7 @@ std::map<VisibilityRequest*, SDL2MultiThreading::InternalThread*> VisibilityMana
 }
 
 void VisibilityManager::resetVisibilityBufferForRenderPipelineChange() {
+    RenderListInternals::RenderListIteration::exitIfOpen("a render pipeline change");
     for (auto &item: cullingResults) {
         item.second->clear();
     }

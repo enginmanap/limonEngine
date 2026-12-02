@@ -170,7 +170,9 @@ const std::vector<RenderListData::DrawDataListIndex>& RenderListData::getBackToF
 
 void RenderListData::render(GraphicsInterface *graphicsWrapper, const std::shared_ptr<GraphicsProgram> &renderProgram, bool forceNotAnimated, RenderOrder renderOrder) const {
     const RenderGrouping renderGrouping = renderProgram->isMaterialRequired() ? RenderGrouping::PER_MATERIAL : RenderGrouping::MERGED_MATERIALS;
-    RenderListIteration iteration(*this, graphicsWrapper, renderOrder, renderGrouping, forceNotAnimated);
+    RenderListIteration iteration;
+    iteration.setSource(*this, graphicsWrapper, forceNotAnimated);
+    iteration.begin(renderOrder, renderGrouping);
     while (iteration.next()) {
         iteration.draw(renderProgram.get());
     }

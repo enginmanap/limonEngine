@@ -199,7 +199,7 @@ public:
 
     void fillBoneMap(std::shared_ptr<const BoneNode> boneNode);
 
-    std::string getName() {
+    const std::string& getName() const {
         return name;
     }
 #ifdef CEREAL_SUPPORT

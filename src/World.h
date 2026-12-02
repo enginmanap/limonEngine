@@ -297,6 +297,7 @@ private:
     AIMovementGrid *grid = nullptr;
     SkyBox *sky = nullptr;
     GraphicsInterface* graphicsWrapper;
+    PipelineRenderContext renderContext;
     ALHelper *alHelper;
     std::string name;
     std::string loadingImage;
@@ -505,32 +506,24 @@ private:
      */
     void clearWorldRefsBeforeAttachment(PhysicalRenderable *attachment, bool removeChildren, bool forRemoval);
 
-    std::vector<size_t> getLightIndexes(Light::LightTypes lightType) const {
-        std::vector<size_t> lights;
-        for (unsigned int i = 0; i < activeLights.size(); ++i) {
-            if(activeLights[i]->getLightType() != lightType) {
-                continue;
-            }
-            lights.emplace_back(i);
-        }
-        return lights;
-    }
+    void ImGuiFrameSetup(std::shared_ptr<GraphicsProgram> graphicsProgram, const PipelineRenderContext &context [[gnu::unused]]);
 
-    void ImGuiFrameSetup(std::shared_ptr<GraphicsProgram> graphicsProgram, const std::string& cameraName[[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]);
-
-    void renderLight(unsigned int lightIndex, unsigned int renderLayer, const std::shared_ptr<GraphicsProgram> &renderProgram, const std::vector<HashUtil::HashedString> &tags) const;
-    void renderParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const;
-    void renderGPUParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const;
-    void renderGUIImages(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const;
-    void renderGUITexts(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const;
-    void renderSky(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const;
-    void renderDebug(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName [[gnu::unused]], const std::vector<HashUtil::HashedString> &tags [[gnu::unused]], RenderOrder renderOrder [[gnu::unused]]) const;
+    void renderLight(const PipelineRenderContext::CameraEntry &cameraEntry, const std::shared_ptr<GraphicsProgram> &renderProgram) const;
+    void renderParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
+    void renderGPUParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
+    void renderGUIImages(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
+    void renderGUITexts(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
+    void renderSky(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
+    void renderDebug(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context [[gnu::unused]]) const;
 
 
     std::vector<std::shared_ptr<GraphicsProgram>> getAllAvailablePrograms();
     void getAllAvailableProgramsRecursive(const AssetTreeManager::AvailableAssetsNode * currentNode, std::vector<std::shared_ptr<GraphicsProgram>> &programs);
 
-    void renderCameraByTag(const std::shared_ptr<GraphicsProgram>& renderProgram, const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder) const;
+    void renderCameraByTag(const std::shared_ptr<GraphicsProgram>& renderProgram, const PipelineRenderContext &context) const;
+    PipelineRenderContext& fillRenderContext(const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder);
+    static const RenderList* findRenderListForTags(const std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher> &renderLists,
+                                                   const std::vector<HashUtil::HashedString> &tags);
 
 public:
     ~World();

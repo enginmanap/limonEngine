@@ -26,7 +26,7 @@ public:
 
     bool initRender(GraphicsProgram *program, std::vector<LimonTypes::GenericParameter> parameters [[gnu::unused]]) override;
 
-    void renderFrame(GraphicsProgram *program) override {
+    void renderFrame(GraphicsProgram *program, const RenderContext &context [[gnu::unused]]) override {
         int32_t noiseUnit = program->getTextureUnit("ssaoNoiseSampler");
         if (noiseUnit < 0) {
             return;

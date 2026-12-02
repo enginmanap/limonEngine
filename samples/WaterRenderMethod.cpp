@@ -142,7 +142,7 @@ bool WaterRenderMethod::initRender(GraphicsProgram *program, std::vector<LimonTy
     return false;
 }
 
-void WaterRenderMethod::renderFrame(GraphicsProgram *program) {
+void WaterRenderMethod::renderFrame(GraphicsProgram *program, const RenderContext &context [[gnu::unused]]) {
     int32_t noiseUnit = program->getTextureUnit("waterNoiseSampler");
     if (noiseUnit < 0) {
         return;
