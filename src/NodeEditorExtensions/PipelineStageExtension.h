@@ -41,7 +41,7 @@ private:
     };
     PipelineExtension* pipelineExtension = nullptr;
 
-    GraphicsInterface::CullModes cullMode = GraphicsInterface::CullModes::NO_CHANGE;
+    GraphicsInterface::CullModes cullMode = GraphicsInterface::CullModes::BACK;
 
     std::string currentMethodName = "";
     std::vector<LimonTypes::GenericParameter> methodParameters;//parameter values for currentMethodName, edited in the detail pane

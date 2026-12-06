@@ -53,6 +53,9 @@ class OpenGLGraphics : public GraphicsInterface {
         unsigned int activeTextureUnit;
         std::vector<unsigned int> textures;
         RenderStats& frameStats;//Stats owned by backend
+        //GL defaults. Every GL_CULL_FACE or glCullFace call has to go through setCullMode or restoreState, or these stop matching the context
+        bool cullFaceEnabled = false;
+        GLenum cullFace = GL_BACK;
 
         /* backup and restore part */
         GLenum last_active_texture;
@@ -135,6 +138,7 @@ class OpenGLGraphics : public GraphicsInterface {
             glBlendFuncSeparate(last_blend_src_rgb, last_blend_dst_rgb, last_blend_src_alpha, last_blend_dst_alpha);
             if (last_enable_blend) glEnablei(GL_BLEND,0); else glDisablei(GL_BLEND,0);
             if (last_enable_cull_face) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+            cullFaceEnabled = last_enable_cull_face;
             if (last_enable_depth_test) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
             if (last_enable_scissor_test) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
             glPolygonMode(GL_FRONT_AND_BACK, last_polygon_mode[0]);
@@ -192,6 +196,25 @@ class OpenGLGraphics : public GraphicsInterface {
             attachTexture(textureID, textureUnit, GL_TEXTURE_CUBE_MAP_ARRAY_ARB);
         }
 
+
+        void setCullMode(CullModes cullMode) {
+            if (cullMode == CullModes::NONE) {
+                if (cullFaceEnabled) {
+                    glDisable(GL_CULL_FACE);
+                    cullFaceEnabled = false;
+                }
+                return;
+            }
+            const GLenum requestedCullFace = cullMode == CullModes::FRONT ? GL_FRONT : GL_BACK;
+            if (!cullFaceEnabled) {
+                glEnable(GL_CULL_FACE);
+                cullFaceEnabled = true;
+            }
+            if (cullFace != requestedCullFace) {
+                glCullFace(requestedCullFace);
+                cullFace = requestedCullFace;
+            }
+        }
 
         void setProgram(GLuint program) {
             ++frameStats.programSwitchRequestCount;

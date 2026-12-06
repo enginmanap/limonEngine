@@ -47,7 +47,7 @@ public:
     enum class FrameBufferAttachPoints {NONE, COLOR0, COLOR1, COLOR2, COLOR3, COLOR4, COLOR5, COLOR6, DEPTH };
     enum class TextureWrapModes {NONE, REPEAT, BORDER, EDGE};
     enum class FilterModes {NEAREST, LINEAR, TRILINEAR};
-    enum class CullModes {FRONT, BACK, NONE, NO_CHANGE};
+    enum class CullModes {FRONT, BACK, NONE};
     enum class ScreenColorFormat {UNORM, sRGB};
     enum class ColorTextureFormat {UNORM, sRGB};
 

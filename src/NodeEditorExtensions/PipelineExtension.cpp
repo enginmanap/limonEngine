@@ -822,7 +822,7 @@ bool PipelineExtension::canBeJoined(const std::set<const Node*>& existingNodes, 
     //now find what depthmap is used by existing set. Current Depth map might be null.
     std::shared_ptr<Texture> existingDepthMap = nullptr;
     int32_t existingRenderResolution[2];
-    GraphicsInterface::CullModes existingCullMode = GraphicsInterface::CullModes::NO_CHANGE;
+    GraphicsInterface::CullModes existingCullMode = GraphicsInterface::CullModes::BACK;
     bool existingScissorTestState = false;
     bool existingDepthReadState = false;
     bool existingDepthWriteState = false;
@@ -843,9 +843,7 @@ bool PipelineExtension::canBeJoined(const std::set<const Node*>& existingNodes, 
         }
         existingRenderResolution[0] = stageExtension->getDefaultRenderResolution()[0];
         existingRenderResolution[1] = stageExtension->getDefaultRenderResolution()[1];
-        if(existingCullMode == GraphicsInterface::CullModes::NO_CHANGE) {//no change can be ignored
-            existingCullMode = stageExtension->getCullmode();
-        }
+        existingCullMode = stageExtension->getCullmode();
         existingScissorTestState = stageExtension->isScissorTestEnabled();
         existingDepthReadState = stageExtension->isDepthTestEnabled();
         existingDepthWriteState = stageExtension->isDepthWriteEnabled();
@@ -933,9 +931,7 @@ bool PipelineExtension::canBeJoined(const std::set<const Node*>& existingNodes, 
     }
 
     //they should have the same cull mode for joining.
-    if(existingCullMode != GraphicsInterface::CullModes::NO_CHANGE &&
-        currentStageExtension->getCullmode() != GraphicsInterface::CullModes::NO_CHANGE &&
-        existingCullMode != currentStageExtension->getCullmode()) {
+    if(existingCullMode != currentStageExtension->getCullmode()) {
         std::cerr << "Failed because Cull Mode is different" << std::endl;
         return false;
     }
@@ -1127,9 +1123,6 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
             stageInfo->stage->setBlendEnabled(stageInfo->stage->isBlendEnabled() || stageExtension->isBlendEnabled());
             stageInfo->stage->setDepthTestEnabled(stageInfo->stage->isDepthTestEnabled() || stageExtension->isDepthTestEnabled());
             stageInfo->stage->setScissorEnabled(stageInfo->stage->isScissorEnabled() || stageExtension->isScissorTestEnabled());
-            if(stageInfo->stage->getCullMode() == GraphicsInterface::CullModes::NO_CHANGE) {//no change can be ignored. Otherwise they are guaranteed to have the same by canJoin
-                stageInfo->stage->setCullMode(stageExtension->getCullmode());
-            }
         }
 
         for (const Connection *connection:node->getInputConnections()) { //connect the inputs to current stage, since all of them now have a Stage build.

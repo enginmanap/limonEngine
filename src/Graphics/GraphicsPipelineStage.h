@@ -31,7 +31,7 @@ class GraphicsPipelineStage {
     bool framebufferSRGBEnabled = true;
     bool colorAttachment = false;
     bool depthAttachment = false;
-    GraphicsInterface::CullModes cullMode = GraphicsInterface::CullModes::NO_CHANGE;
+    GraphicsInterface::CullModes cullMode = GraphicsInterface::CullModes::BACK;
 
     std::map<std::string, std::shared_ptr<Texture>> namedInputs;//sampler uniform name -> texture, this is what gets saved
     std::map<uint32_t, std::shared_ptr<Texture>> inputs;//unit -> texture, filled by GraphicsPipeline::assignTextureUnits on the running machine, never saved

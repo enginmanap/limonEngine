@@ -437,11 +437,8 @@ bool OpenGLESGraphics::createGraphicsBackend() {
     // Setup
     //glDisable(GL_CULL_FACE);
 
-    glEnable(GL_CULL_FACE);
-
     glFrontFace(GL_CCW);
-
-    glCullFace(GL_BACK);
+    state->setCullMode(CullModes::BACK);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
@@ -820,12 +817,7 @@ OpenGLESGraphics::switchRenderStage(uint32_t width, uint32_t height, uint32_t fr
             case OpenGLESGraphics::TextureTypes::TCUBE_MAP_ARRAY: state->attachCubemapArray(inputIt->second->getTextureID(), inputIt->first); break;
         }
     }
-    switch (cullMode) {
-        case OpenGLESGraphics::CullModes::FRONT: glEnable(GL_CULL_FACE);glCullFace(GL_FRONT); break;
-        case OpenGLESGraphics::CullModes::BACK: glEnable(GL_CULL_FACE);glCullFace(GL_BACK); break;
-        case OpenGLESGraphics::CullModes::NONE: glDisable(GL_CULL_FACE); break;
-        case OpenGLESGraphics::CullModes::NO_CHANGE: break;
-    }
+    state->setCullMode(cullMode);
     if(blendEnabled) {
         if (isIndexedBlendSupported) { glEnablei(GL_BLEND, 0); } else { glEnable(GL_BLEND); }
     } else {
@@ -895,12 +887,7 @@ OpenGLESGraphics::switchRenderStage(uint32_t width, uint32_t height, uint32_t fr
             case OpenGLESGraphics::TextureTypes::TCUBE_MAP_ARRAY: state->attachCubemapArray(inputIt->second->getTextureID(), inputIt->first); break;
         }
     }
-    switch (cullMode) {
-        case OpenGLESGraphics::CullModes::FRONT: glEnable(GL_CULL_FACE);glCullFace(GL_FRONT); break;
-        case OpenGLESGraphics::CullModes::BACK: glEnable(GL_CULL_FACE);glCullFace(GL_BACK); break;
-        case OpenGLESGraphics::CullModes::NONE: glDisable(GL_CULL_FACE); break;
-        case OpenGLESGraphics::CullModes::NO_CHANGE: break;
-    }
+    state->setCullMode(cullMode);
     if(blendEnabled) {
         if (isIndexedBlendSupported) { glEnablei(GL_BLEND, 0); } else { glEnable(GL_BLEND); }
     } else {

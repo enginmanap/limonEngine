@@ -144,8 +144,6 @@ void PipelineStageExtension::drawDetailPane(Node *node) {
     if (ImGui::CollapsingHeader("Render Settings##PipelineStageExtension")) {
         //ImGui::Text("Cull Mode##FromNodeExtensionSetting");
         ImGui::Text("Cull Mode");//FIXME this is possibly a bug, but it doesn't allow adding escaped text
-        if (ImGui::RadioButton("No Change##CullModeFromNodeExtension", cullMode == GraphicsInterface::CullModes::NO_CHANGE)) { cullMode = GraphicsInterface::CullModes::NO_CHANGE; }
-        ImGui::SameLine();
         if (ImGui::RadioButton("None##CullModeFromNodeExtension", cullMode == GraphicsInterface::CullModes::NONE)) { cullMode = GraphicsInterface::CullModes::NONE; }
         ImGui::SameLine();
         if (ImGui::RadioButton("Front##CullModeFromNodeExtension", cullMode == GraphicsInterface::CullModes::FRONT)) { cullMode = GraphicsInterface::CullModes::FRONT; }
@@ -253,7 +251,6 @@ void PipelineStageExtension::serialize(tinyxml2::XMLDocument &document, tinyxml2
         case GraphicsInterface::CullModes::FRONT:       cullModeElement->SetText("Front"); break;
         case GraphicsInterface::CullModes::BACK:        cullModeElement->SetText("Back"); break;
         case GraphicsInterface::CullModes::NONE:        cullModeElement->SetText("None"); break;
-        case GraphicsInterface::CullModes::NO_CHANGE:   cullModeElement->SetText("NoChange"); break;
     }
     stageExtensionElement->InsertEndChild(cullModeElement);
 
@@ -418,7 +415,9 @@ void PipelineStageExtension::deserialize(const std::string &nodeName, tinyxml2::
         } else if(cullModeString == "None") {
             this->cullMode = GraphicsInterface::CullModes::NONE;
         } else if(cullModeString == "NoChange") {
-            this->cullMode = GraphicsInterface::CullModes::NO_CHANGE;
+            //loaded so the graph can still be opened and fixed, the built pipeline of the same file is rejected
+            this->cullMode = GraphicsInterface::CullModes::BACK;
+            std::cerr << "Pipeline stage node " << nodeName << " has cull mode NoChange, which no longer exists. Loaded as Back, check it and save the pipeline again" << std::endl;
         } else {
             std::cerr << "Pipeline stage extension cullMode is unknown. Defaulting to none" << std::endl;
         }

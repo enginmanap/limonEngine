@@ -110,7 +110,6 @@ bool GraphicsPipelineStage::serialize(tinyxml2::XMLDocument &document, tinyxml2:
         case GraphicsInterface::CullModes::NONE: currentElement->SetText("NONE"); break;
         case GraphicsInterface::CullModes::BACK: currentElement->SetText("BACK"); break;
         case GraphicsInterface::CullModes::FRONT: currentElement->SetText("FRONT"); break;
-        case GraphicsInterface::CullModes::NO_CHANGE: currentElement->SetText("NO_CHANGE"); break;
     }
     stageNode->InsertEndChild(currentElement);
 
@@ -162,7 +161,7 @@ std::shared_ptr<GraphicsPipelineStage> GraphicsPipelineStage::deserialize(tinyxm
     bool toScreen = false;
     std::vector<std::string> cameraTags;
     std::vector<std::string> objectTags;
-    GraphicsInterface::CullModes cullMode = GraphicsInterface::CullModes::NO_CHANGE;
+    GraphicsInterface::CullModes cullMode = GraphicsInterface::CullModes::BACK;
 
     stageNodeAttribute = stageNode->FirstChildElement("DefaultRenderHeight");
     if (stageNodeAttribute == nullptr) {
@@ -369,32 +368,20 @@ std::shared_ptr<GraphicsPipelineStage> GraphicsPipelineStage::deserialize(tinyxm
     newStage->objectTags = objectTags;
 
     stageNodeAttribute = stageNode->FirstChildElement("CullMode");
-
-    if (stageNodeAttribute == nullptr) {
-        std::cerr << "Pipeline stage cull mode not set. defaulting to no change" << std::endl;
-    } else {
-        bool fail = false;
-        if (stageNodeAttribute->GetText() == nullptr) {
-            std::cerr << "Pipeline stage cull mode has no text, defaulting to no change " << std::endl;
-        } else {
-            std::string cullModeString = stageNodeAttribute->GetText();
-            if (cullModeString == "NONE") {
-                cullMode = GraphicsInterface::CullModes::NONE;
-            } else if (cullModeString == "BACK") {
-                cullMode = GraphicsInterface::CullModes::BACK;
-            } else if (cullModeString == "FRONT") {
-                cullMode = GraphicsInterface::CullModes::FRONT;
-            } else if (cullModeString == "NO_CHANGE") {
-                cullMode = GraphicsInterface::CullModes::NO_CHANGE;
-            } else {
-                std::cerr << "Texture type is unknown, defaulting to no change" << std::endl;
-                fail = true;
-            }
-            if(!fail) {
-                newStage->setCullMode(cullMode);
-            }
-        }
+    if (stageNodeAttribute == nullptr || stageNodeAttribute->GetText() == nullptr) {
+        return failStageLoad(errors, "Pipeline stage must have a cull mode. Cancelling");
     }
+    std::string cullModeString = stageNodeAttribute->GetText();
+    if (cullModeString == "NONE") {
+        cullMode = GraphicsInterface::CullModes::NONE;
+    } else if (cullModeString == "BACK") {
+        cullMode = GraphicsInterface::CullModes::BACK;
+    } else if (cullModeString == "FRONT") {
+        cullMode = GraphicsInterface::CullModes::FRONT;
+    } else {
+        return failStageLoad(errors, "Pipeline stage cull mode \"" + cullModeString + "\" is unknown, it must be NONE, BACK or FRONT. Open the pipeline in the editor, set the cull mode of its nodes and save. Cancelling");
+    }
+    newStage->setCullMode(cullMode);
 
     //now read inputs and outputs
     stageNodeAttribute = stageNode->FirstChildElement("Inputs");

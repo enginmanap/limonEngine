@@ -1669,7 +1669,7 @@
                 </Outputs>
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
-                    <CullMode>NoChange</CullMode>
+                    <CullMode>None</CullMode>
                     <ClearBefore>False</ClearBefore>
                     <BlendEnabled>True</BlendEnabled>
                     <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
@@ -1763,7 +1763,7 @@
                 </Outputs>
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
-                    <CullMode>NoChange</CullMode>
+                    <CullMode>None</CullMode>
                     <ClearBefore>False</ClearBefore>
                     <BlendEnabled>True</BlendEnabled>
                     <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
@@ -1857,7 +1857,7 @@
                 </Outputs>
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
-                    <CullMode>NoChange</CullMode>
+                    <CullMode>None</CullMode>
                     <ClearBefore>False</ClearBefore>
                     <BlendEnabled>True</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
@@ -2664,7 +2664,7 @@
                 </Outputs>
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
-                    <CullMode>NoChange</CullMode>
+                    <CullMode>None</CullMode>
                     <ClearBefore>False</ClearBefore>
                     <BlendEnabled>True</BlendEnabled>
                     <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
@@ -3110,7 +3110,7 @@
                     <ToScreen>True</ToScreen>
                     <CameraTags>player_camera</CameraTags>
                     <ObjectTags></ObjectTags>
-                    <CullMode>NO_CHANGE</CullMode>
+                    <CullMode>NONE</CullMode>
                     <Inputs/>
                     <Outputs/>
                 </GraphicsPipelineStage>

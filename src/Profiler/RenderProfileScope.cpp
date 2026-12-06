@@ -22,7 +22,6 @@ static const char* cullModeName(GraphicsInterface::CullModes cullMode) {
         case GraphicsInterface::CullModes::FRONT: return "front";
         case GraphicsInterface::CullModes::BACK: return "back";
         case GraphicsInterface::CullModes::NONE: return "none";
-        case GraphicsInterface::CullModes::NO_CHANGE: return "no change";
     }
     return "unknown";
 }
