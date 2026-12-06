@@ -29,8 +29,10 @@ void RenderListData::addMeshMaterial(const std::shared_ptr<const Material> &mate
         exit(-1);
     }
     const bool neverSimplified = cullingEntry.modelAsset->getLodLadder().getMeshLodCount() <= 1;
-    const DrawDataListIndex drawIndex = findOrAppendDrawData(drawDataSet, buildData, lod, neverSimplified, material, meshAsset);
-    updateDrawData(drawDataSet.drawDataList[drawIndex], cullingEntry, lod, maxDepth);
+    //a level sharing a finer level's range joins that level's draw, or the same triangles cost a second draw call
+    const uint32_t meshLod = meshAsset->getRangeOwner(lod);
+    const DrawDataListIndex drawIndex = findOrAppendDrawData(drawDataSet, buildData, meshLod, neverSimplified, material, meshAsset);
+    updateDrawData(drawDataSet.drawDataList[drawIndex], cullingEntry, meshLod, maxDepth);
     const uint32_t rigId = rigIdOverride >= 0 ? (uint32_t)rigIdOverride : cullingEntry.rigId;
     appendDrawInstanceRequest(buildData, drawIndex, glm::uvec4(cullingEntry.worldObjectID, material->getMaterialIndex(), rigId, 0));
 }

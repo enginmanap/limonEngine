@@ -295,11 +295,23 @@ void MeshAsset::buildLods(const LodGenerator *generator, const std::vector<LodLa
                                                                      : LodGenerator::GeneratorKind::STRUCTURE_PRESERVING;
         //every level simplifies LOD0, not the level before it, so an early level can not compound into a later one
         size_t resultIndexCount = generator->generate(kind, plan[level].targetError, lodIndices, ignoredRelativeError);
-        uint32_t previousLevel = (uint32_t) triangleCount.size() - 1;
-        offsets.push_back(offsets[previousLevel] + (triangleCount[previousLevel] * 3));
-        triangleCount.push_back((uint32_t) (resultIndexCount / 3));
         builtPlan.push_back(plan[level]);
         bakedOccluders.push_back(std::vector<uint16_t, AlignedAllocator<uint16_t, 64>>());
+        const uint32_t levelTriangleCount = (uint32_t) (resultIndexCount / 3);
+        //costing the same as a finer level only adds error, so this level draws the finer one's range instead of a copy
+        size_t finerLevel = 0;
+        while (finerLevel < triangleCount.size() //don't move past the LODs we already built
+            && triangleCount[finerLevel] != levelTriangleCount) {
+            ++finerLevel;
+        }
+        if (finerLevel < triangleCount.size()) {
+            offsets.push_back(offsets[finerLevel]);
+            triangleCount.push_back(levelTriangleCount);
+            continue;
+        }
+        //a level sharing a range appends nothing, so the next range starts where faces end, not after the previous level
+        offsets.push_back((uint32_t) faces.size() * 3);
+        triangleCount.push_back(levelTriangleCount);
         for (size_t index = 0; index + 2 < resultIndexCount; index = index + 3) {
             if (lodIndices[index] >= vertices.size() || lodIndices[index + 1] >= vertices.size() ||
                 lodIndices[index + 2] >= vertices.size()) {
@@ -319,7 +331,10 @@ void MeshAsset::buildLods(const LodGenerator *generator, const std::vector<LodLa
     }
 
     //every range has to sit inside faces, or a draw reads someone else's triangles
-    uint32_t expectedIndexCount = offsets.back() + (triangleCount.back() * 3);
+    uint32_t expectedIndexCount = 0;
+    for (size_t level = 0; level < offsets.size(); ++level) {
+        expectedIndexCount = std::max(expectedIndexCount, offsets[level] + (triangleCount[level] * 3));
+    }
     if (expectedIndexCount != faces.size() * 3) {
         std::cerr << "LOD ranges of " << name << " end at index " << expectedIndexCount
                   << " but the index buffer holds " << faces.size() * 3 << std::endl;
@@ -330,6 +345,7 @@ void MeshAsset::buildLods(const LodGenerator *generator, const std::vector<LodLa
 // that level here, exporting a limonmodel bakes the rest. Animated meshes never occlude, their occluder would need the node
 // transform and the pose, which we don't have at load
 void MeshAsset::bakeOccluderLod(uint32_t lodLevel) {
+    lodLevel = getRangeOwner(lodLevel);//a shared range is baked once, getBakedOccluder hands the owner's bake out
     if (lodLevel >= triangleCount.size() || isPartOfAnimated || bones ||
         triangleCount[lodLevel] == 0 || !bakedOccluders[lodLevel].empty()) {
         return;

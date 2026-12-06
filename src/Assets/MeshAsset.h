@@ -117,9 +117,28 @@ public:
     const std::vector<uint16_t, AlignedAllocator<uint16_t, 64>> &getBakedOccluder(uint32_t requestedLodLevel) const {
         uint32_t lodLevel = requestedLodLevel < bakedOccluders.size() ? requestedLodLevel : (uint32_t) bakedOccluders.size() - 1;
         while (lodLevel > 0 && bakedOccluders[lodLevel].empty()) {//a LOD can simplify to nothing, or the baker can refuse it
+            uint32_t ownerLevel = getRangeOwner(lodLevel);
+            if (ownerLevel != lodLevel) {
+                lodLevel = ownerLevel;//never baked itself, the levels in between are other shapes
+                continue;
+            }
             lodLevel--;
         }
         return bakedOccluders[lodLevel];
+    }
+
+    //a level with a finer one's triangle count points at that range instead of a copy, this is the finest level drawing it.
+    //Offset alone isn't enough, a level simplified to nothing starts where the next one does
+    uint32_t getRangeOwner(uint32_t lodLevel) const {
+        if (lodLevel >= offsets.size()) {
+            return lodLevel;
+        }
+        for (uint32_t ownerLevel = 0; ownerLevel < lodLevel; ++ownerLevel) {
+            if (offsets[ownerLevel] == offsets[lodLevel] && triangleCount[ownerLevel] == triangleCount[lodLevel]) {
+                return ownerLevel;
+            }
+        }
+        return lodLevel;
     }
 
     uint32_t getSimplestLodLevel(uint32_t requestedLodLevel) const {
