@@ -78,11 +78,15 @@ struct LodStep {
         LodPixels measured;              //zero for a step nothing could measure
         bool clipped = false;            //the check ran below screen size because of LOD_calibrationMaxResolution
         LodLimitKind stoppedBy = LodLimitKind::NONE;//what refused the next coarser candidate the search tried
+        uint32_t meshRefusals = 0;       //bit per LodLimitKind that refused a mesh, when no mesh passed. No single limit stopped it, so stoppedBy is NONE
+        int32_t filledByMesh = -1;       //the model's mesh whose own filled error is measured.filled, -1 when the whole model's is
+        std::vector<float> meshTargetErrors;//MeshGeometry order, zero keeps that mesh original. targetError is only the largest
 
 #ifdef CEREAL_SUPPORT
         template<class Archive>
         void serialize(Archive &archive) {
-            archive(built, skipReason, targetError, triangleCount, meshLodIndex, achievedRatio, measured, clipped, stoppedBy);
+            archive(built, skipReason, targetError, triangleCount, meshLodIndex, achievedRatio, measured, clipped, stoppedBy,
+                    filledByMesh, meshTargetErrors, meshRefusals);
         }
 #endif
     };
@@ -158,6 +162,7 @@ public:
         const std::vector<glm::lowp_uvec4> *boneIDs = nullptr;   //null for a static mesh
         const std::vector<glm::vec4> *boneWeights = nullptr;
         size_t indexCount = 0;
+        uint32_t sourceMeshIndex = 0;   //the model's own index, empty meshes are left out so the position here can differ
         //what the asset already computed, so telling one version of a mesh from another costs no walk
         glm::vec3 aabbMin = glm::vec3(0.0f);
         glm::vec3 aabbMax = glm::vec3(0.0f);
@@ -167,6 +172,7 @@ public:
     struct LevelPlan {
         float targetError = 0.0f;
         bool silhouetteOnly = false;
+        std::vector<float> meshTargetErrors;//MeshGeometry order, the model splits it into one plan per mesh. Never stored by a mesh
 
         bool operator==(const LevelPlan &other) const {
             return targetError == other.targetError && silhouetteOnly == other.silhouetteOnly;
@@ -285,6 +291,7 @@ private:
         LodPixels measured;
         bool clipped = false;
         LodLimitKind failedBy = LodLimitKind::NONE;
+        int32_t filledByMesh = -1;
     };
 
     struct View {
@@ -337,6 +344,9 @@ private:
     //coarsest target error whose candidate keeps at most this many triangles. Free, nothing is rendered
     float bisectForTriangleCount(const std::vector<MeshGeometry> &meshes, float wantedTriangles,
                                  Candidate &outBest) const;
+    void generateCandidateWithErrors(const std::vector<MeshGeometry> &meshes, LodGenerator::GeneratorKind kind,
+                                     const std::vector<float> &meshErrors, Candidate &candidate) const;
+    bool passesStep(const std::vector<MeshGeometry> &meshes, const LodStep &step, Candidate &candidate) const;
     //coarsest simplification that passes every limit of the step at its distance, or why there is none
     bool searchStep(const std::vector<MeshGeometry> &meshes, const LodStep &step, LodGenerator::GeneratorKind kind,
                     size_t originalTriangles, LodStep::Outcome &outOutcome) const;
@@ -364,6 +374,9 @@ private:
     //screen at this distance, and fills what differs. True when every limit holds
     bool measureCandidate(const std::vector<MeshGeometry> &meshes, float distance, const LodPixels &limits,
                           Candidate &candidate) const;
+    //each changed mesh rendered alone, raising measured.filled to the worst of them. False when that is past the limit
+    bool measureFilledAlone(const std::vector<MeshGeometry> &meshes, float distance, const LodPixels &limits,
+                            Candidate &candidate) const;
     static void buildViews(std::vector<View> &views);
     static float averagePositionPerUv(const MeshGeometry &mesh);
     static float largestRegionWidth(std::vector<uint8_t> &damaged, uint32_t resolution);

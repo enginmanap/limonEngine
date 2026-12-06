@@ -580,11 +580,23 @@ static std::string lodMeshName(const LodLadder &ladder, uint32_t meshIndex) {
     return "LOD?";
 }
 
+//shapes, not colours, so they read for everyone. ImGuiHelper loads these glyphs, the font's default range stops at 0xFF
+static const char *LOD_MARKER_STOPPED = "\xE2\x96\xB2";       //U+25B2 triangle, the limit that refused the next coarser candidate
+static const char *LOD_MARKER_MESHES_REFUSED = "\xE2\x99\xA6";//U+2666 diamond, a limit that refused one of the meshes when none passed
+static const char *LOD_MARKER_MESH_ALONE = "\xE2\x97\x8B";     //U+25CB circle, a value one mesh showed on its own
+
+//the widest a measured value gets, a value and its two markers
+static float lodValueSlotWidth() {
+    const std::string stoppedSlot = std::string("000.0") + LOD_MARKER_MESH_ALONE + LOD_MARKER_STOPPED;
+    const std::string refusedSlot = std::string("000.0") + LOD_MARKER_MESH_ALONE + LOD_MARKER_MESHES_REFUSED;
+    return std::max(ImGui::CalcTextSize(stoppedSlot.c_str()).x, ImGui::CalcTextSize(refusedSlot.c_str()).x);
+}
+
 //a number right aligned in a slot as wide as the widest value it can hold, so the boxes after it line up across
 //rows. The default font is not monospaced, padding with spaces would not do it. Only relative steps: inside a
 //table cell SameLine with an x adds the cell offset again and pushes the next item out of the cell
 static void putAlignedValue(const char *text) {
-    const float slotWidth = ImGui::CalcTextSize("000.0*").x;
+    const float slotWidth = lodValueSlotWidth();
     const float textWidth = ImGui::CalcTextSize(text).x;
     ImGui::Dummy(ImVec2(std::max(0.0f, slotWidth - textWidth), 0.0f));
     ImGui::SameLine(0.0f, 0.0f);
@@ -598,17 +610,20 @@ static float lodInputWidth() {
     return ImGui::CalcTextSize("0000").x + ImGui::GetStyle().FramePadding.x * 2.0f;
 }
 
-//one limit of one level: what was measured, then the limit. A star marks the limit that refused the next coarser
-//candidate, the one to raise for more simplification. No colours, the marker has to read for everyone
-static void putLodLimitCell(const char *inputId, float measured, bool measuredKnown, bool stoppedHere,
-                            float currentLimit, float *editedLimit, bool &committed) {
-    char text[16];
+//one limit of one level: what was measured with its markers, then the limit. refusalMarker is null when this limit refused nothing
+static void putLodLimitCell(const char *inputId, float measured, bool measuredKnown, const char *refusalMarker,
+                            const char *meshAloneTooltip, float currentLimit, float *editedLimit, bool &committed) {
+    const char *refusalText = refusalMarker != nullptr ? refusalMarker : "";
+    char text[32];
     if (!measuredKnown) {
-        snprintf(text, sizeof(text), stoppedHere ? "-*" : "-");
+        snprintf(text, sizeof(text), "-%s", refusalText);
     } else {
-        snprintf(text, sizeof(text), stoppedHere ? "%.1f*" : "%.1f", measured);
+        snprintf(text, sizeof(text), "%.1f%s%s", measured, meshAloneTooltip != nullptr ? LOD_MARKER_MESH_ALONE : "", refusalText);
     }
     putAlignedValue(text);
+    if (measuredKnown && meshAloneTooltip != nullptr && ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", meshAloneTooltip);
+    }
     if (editedLimit == nullptr) {
         //a shadow level is judged with its textured level's limits, they are edited on that row
         if (currentLimit < 0.0f) {
@@ -637,7 +652,7 @@ void Model::putLodTableInGui(ImGuiResult &result, std::vector<float> &editedTria
     //columns shrank the limit boxes to nothing in a narrow inspector
     const ImGuiStyle &style = ImGui::GetStyle();
     const float inputWidth = lodInputWidth();
-    const float limitWidth = ImGui::CalcTextSize("000.0*").x + style.ItemSpacing.x + inputWidth;
+    const float limitWidth = lodValueSlotWidth() + style.ItemSpacing.x + inputWidth;
     const uint32_t COLUMN_COUNT = 11;
     const char *headers[COLUMN_COUNT] = {"Level", "Size px", "Distance m", "Triangles", "Share %", "Surface", "Outline", "Holes", "Filled", "Texture", "Normal"};
     const float contentWidths[COLUMN_COUNT] = {ImGui::CalcTextSize("0: LOD3 shadow ~").x, inputWidth, inputWidth, ImGui::CalcTextSize("0000000").x,
@@ -801,15 +816,30 @@ void Model::putLodTableInGui(ImGuiResult &result, std::vector<float> &editedTria
             const bool measuredKnown = outcome.built;
             const LodLimitKind stoppedBy = outcome.built || outcome.skipReason == LodSkipReason::NOTHING_FITS
                                            ? outcome.stoppedBy : LodLimitKind::NONE;
+            const uint32_t meshRefusals = outcome.skipReason == LodSkipReason::NOTHING_FITS ? outcome.meshRefusals : 0;
             const float measuredValues[LIMIT_COUNT] = {outcome.measured.surface, outcome.measured.outline, outcome.measured.holes,
                                                        outcome.measured.filled, outcome.measured.texture, outcome.measured.normal};
+            std::string meshAloneTooltip;
+            const std::vector<std::shared_ptr<MeshAsset>> &modelMeshes = cullingEntry->modelAsset->getMeshes();
+            if (outcome.filledByMesh >= 0 && (size_t) outcome.filledByMesh < modelMeshes.size()) {
+                meshAloneTooltip = "Mesh " + modelMeshes[outcome.filledByMesh]->getName() + " fills this much on its own. "
+                                   "In the whole model another mesh hides it, it shows once that one is transparent";
+            }
             for (uint32_t limit = 0; limit < LIMIT_COUNT; ++limit) {
                 ImGui::TableSetColumnIndex(5 + (int) limit);
                 if (shadowPass && limit >= FIRST_SHADING_LIMIT) {
                     ImGui::TextDisabled("-");
                     continue;
                 }
-                putLodLimitCell(inputIds[limit], measuredValues[limit], measuredKnown, stoppedBy == kinds[limit],
+                const bool filledFromMesh = kinds[limit] == LodLimitKind::FILLED && !meshAloneTooltip.empty();
+                const char *refusalMarker = nullptr;
+                if (stoppedBy == kinds[limit]) {
+                    refusalMarker = LOD_MARKER_STOPPED;
+                } else if ((meshRefusals & (1u << (uint32_t) kinds[limit])) != 0) {
+                    refusalMarker = LOD_MARKER_MESHES_REFUSED;
+                }
+                putLodLimitCell(inputIds[limit], measuredValues[limit], measuredKnown, refusalMarker,
+                                filledFromMesh ? meshAloneTooltip.c_str() : nullptr,
                                 currentSettings[limit + 1], shadowPass ? nullptr : &editedStepSettings[step][limit + 1],
                                 settingsCommitted);
             }

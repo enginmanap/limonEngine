@@ -5,6 +5,7 @@
 #include "LodMetadata.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <mutex>
 #include <tinyxml2.h>
@@ -170,9 +171,18 @@ void LodMetadata::writeOutcome(tinyxml2::XMLElement *stepNode, const char *prefi
     writePixels(stepNode, base + "Measured", outcome.measured);
     stepNode->SetAttribute((base + "Clipped").c_str(), outcome.clipped);
     stepNode->SetAttribute((base + "StoppedBy").c_str(), (uint32_t) outcome.stoppedBy);
+    stepNode->SetAttribute((base + "MeshRefusals").c_str(), outcome.meshRefusals);
+    stepNode->SetAttribute((base + "FilledByMesh").c_str(), outcome.filledByMesh);
+    std::string meshErrors;
+    for (size_t meshIndex = 0; meshIndex < outcome.meshTargetErrors.size(); ++meshIndex) {
+        char numberBuffer[64];
+        snprintf(numberBuffer, sizeof(numberBuffer), "%.9g", outcome.meshTargetErrors[meshIndex]);
+        meshErrors += (meshIndex == 0 ? "" : " ") + std::string(numberBuffer);
+    }
+    stepNode->SetAttribute((base + "MeshErrors").c_str(), meshErrors.c_str());
 }
 
-void LodMetadata::readOutcome(const tinyxml2::XMLElement *stepNode, const char *prefix, LodStep::Outcome &outcome) {
+bool LodMetadata::readOutcome(const tinyxml2::XMLElement *stepNode, const char *prefix, LodStep::Outcome &outcome) {
     std::string base(prefix);
     outcome.built = stepNode->BoolAttribute((base + "Built").c_str());
     outcome.skipReason = (LodSkipReason) stepNode->UnsignedAttribute((base + "Skip").c_str());
@@ -182,8 +192,22 @@ void LodMetadata::readOutcome(const tinyxml2::XMLElement *stepNode, const char *
     readPixels(stepNode, base + "Measured", outcome.measured);
     outcome.clipped = stepNode->BoolAttribute((base + "Clipped").c_str());
     outcome.stoppedBy = (LodLimitKind) stepNode->UnsignedAttribute((base + "StoppedBy").c_str());
+    outcome.meshRefusals = stepNode->UnsignedAttribute((base + "MeshRefusals").c_str());
+    outcome.filledByMesh = stepNode->IntAttribute((base + "FilledByMesh").c_str(), -1);
+    outcome.meshTargetErrors.clear();
+    const char *meshErrors = stepNode->Attribute((base + "MeshErrors").c_str());
+    while (meshErrors != nullptr && *meshErrors != '\0') {
+        char *end = nullptr;
+        float meshError = std::strtof(meshErrors, &end);
+        if (end == meshErrors) {
+            return false;//a list cut short would hand the meshes after it the largest error
+        }
+        outcome.meshTargetErrors.push_back(meshError);
+        meshErrors = end;
+    }
     //the mesh index is assigned fresh on every build, since which steps are built decides it
     outcome.meshLodIndex = 0;
+    return true;
 }
 
 bool LodMetadata::read(const std::string &assetPath, const std::string &flipAxes, uint64_t settingsHash,
@@ -208,8 +232,11 @@ bool LodMetadata::read(const std::string &assetPath, const std::string &flipAxes
         step.triangleTarget = stepNode->FloatAttribute("triangleTarget");
         step.requestedRatio = stepNode->FloatAttribute("requestedRatio");
         step.userSet = stepNode->BoolAttribute("userSet");
-        readOutcome(stepNode, "structure", step.structure);
-        readOutcome(stepNode, "welded", step.welded);
+        if (!readOutcome(stepNode, "structure", step.structure) || !readOutcome(stepNode, "welded", step.welded)) {
+            std::cerr << "LOD metadata of " << assetPath << " has unreadable mesh errors, recalibrating" << std::endl;
+            outSteps.clear();
+            return false;
+        }
         outSteps.push_back(step);
     }
     return !outSteps.empty();

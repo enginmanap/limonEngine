@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+#include <algorithm>
 #include <iostream>
 
 #include "LodMetadata.h"
@@ -17,7 +18,7 @@
 #include "limonAPI/util/HashUtil.h"
 
 //bumped by hand whenever the scorer, the search or a generator changes what it produces
-static const uint32_t LOD_CALIBRATOR_VERSION = 16;
+static const uint32_t LOD_CALIBRATOR_VERSION = 17;
 
 //a 3 m model at 50, 100 and 200 m, the distances every model used before steps were sizes on screen
 static const uint32_t LOD_DEFAULT_STEP_COUNT = 3;
@@ -236,17 +237,8 @@ size_t LodLadder::countTriangles(const std::vector<MeshGeometry> &meshes) {
 
 void LodLadder::generateCandidate(const std::vector<MeshGeometry> &meshes, LodGenerator::GeneratorKind kind,
                                   float targetError, Candidate &candidate) const {
-    candidate.meshIndices.assign(meshes.size(), std::vector<uint16_t>());
-    candidate.triangleCount = 0;
-    candidate.silhouetteOnly = kind == LodGenerator::GeneratorKind::SILHOUETTE_ONLY;
-    candidate.measured = LodPixels();
-    candidate.clipped = false;
-    candidate.failedBy = LodLimitKind::NONE;
-    for (size_t meshIndex = 0; meshIndex < meshes.size() && meshIndex < generators.size(); ++meshIndex) {
-        float ignoredRelativeError = 0.0f;
-        generators[meshIndex]->generate(kind, targetError, candidate.meshIndices[meshIndex], ignoredRelativeError);
-        candidate.triangleCount += candidate.meshIndices[meshIndex].size() / 3;
-    }
+    std::vector<float> meshErrors(meshes.size(), targetError);
+    generateCandidateWithErrors(meshes, kind, meshErrors, candidate);
 }
 
 //geometric bisection, because target error is a multiplicative scale, not an additive one
@@ -277,41 +269,131 @@ void LodLadder::fillOutcome(const Candidate &candidate, float targetError, size_
     outOutcome.achievedRatio = originalTriangles > 0 ? (float) candidate.triangleCount / (float) originalTriangles : 0.0f;
     outOutcome.measured = candidate.measured;
     outOutcome.clipped = candidate.clipped;
+    outOutcome.filledByMesh = candidate.filledByMesh;
+    outOutcome.meshTargetErrors.clear();
+    outOutcome.meshRefusals = 0;
 }
 
-//the same geometric walk, but every candidate is rendered: what passes moves the error up, what fails moves it
-//down, so the walk ends on the coarsest simplification seen to pass
+//zero keeps a mesh original, which is not what meshopt gives back for a zero error
+void LodLadder::generateCandidateWithErrors(const std::vector<MeshGeometry> &meshes, LodGenerator::GeneratorKind kind,
+                                            const std::vector<float> &meshErrors, Candidate &candidate) const {
+    candidate.meshIndices.assign(meshes.size(), std::vector<uint16_t>());
+    candidate.triangleCount = 0;
+    candidate.silhouetteOnly = kind == LodGenerator::GeneratorKind::SILHOUETTE_ONLY;
+    candidate.measured = LodPixels();
+    candidate.clipped = false;
+    candidate.failedBy = LodLimitKind::NONE;
+    candidate.filledByMesh = -1;
+    for (size_t meshIndex = 0; meshIndex < meshes.size() && meshIndex < generators.size(); ++meshIndex) {
+        float ignoredRelativeError = 0.0f;
+        generators[meshIndex]->generate(kind, meshErrors[meshIndex], candidate.meshIndices[meshIndex], ignoredRelativeError);
+        candidate.triangleCount += candidate.meshIndices[meshIndex].size() / 3;
+    }
+}
+
+bool LodLadder::passesStep(const std::vector<MeshGeometry> &meshes, const LodStep &step, Candidate &candidate) const {
+    return measureCandidate(meshes, step.distance, step.limits, candidate) &&
+           measureFilledAlone(meshes, step.distance, step.limits, candidate);
+}
+
+//every mesh walks its own error with the others original. Errors add up once combined (outline and surface over
+//all pixels, seam gaps joining into wider holes), so the combination is measured again and all budgets shrink by
+//one factor until it passes
 bool LodLadder::searchStep(const std::vector<MeshGeometry> &meshes, const LodStep &step,
                            LodGenerator::GeneratorKind kind, size_t originalTriangles,
                            LodStep::Outcome &outOutcome) const {
-    float low = LOD_SEARCH_LOW_ERROR;
-    float high = LOD_SEARCH_HIGH_ERROR;
-    float bestError = 0.0f;
-    //every refusal lowers the ceiling, so the last one is the tightest above what passed: the limit to raise
-    LodLimitKind stoppedBy = LodLimitKind::NONE;
-    Candidate best;
+    const size_t meshCount = std::min(meshes.size(), generators.size());
+    std::vector<float> budgets(meshCount, 0.0f);
+    std::vector<float> errors(meshCount, 0.0f);
+    //a walk only tries below its last refusal, so that one is the tightest above anything it passed: the limit to raise
+    std::vector<LodLimitKind> meshStoppedBy(meshCount, LodLimitKind::NONE);
     Candidate candidate;
-    for (uint32_t iteration = 0; iteration < searchSteps; ++iteration) {
-        float middle = std::sqrt(low * high);
-        generateCandidate(meshes, kind, middle, candidate);
-        if (measureCandidate(meshes, step.distance, step.limits, candidate)) {
-            best = candidate;
-            bestError = middle;
-            low = middle;
-        } else {
-            high = middle;
-            stoppedBy = candidate.failedBy;
+    //everything measured here passed the whole step, so the cheapest wins whichever walk found it
+    Candidate best;
+    std::vector<float> bestErrors;
+    size_t bestMeshIndex = 0;
+    size_t budgetedMeshCount = 0;
+    for (size_t meshIndex = 0; meshIndex < meshCount; ++meshIndex) {
+        float low = LOD_SEARCH_LOW_ERROR;
+        float high = LOD_SEARCH_HIGH_ERROR;
+        for (uint32_t iteration = 0; iteration < searchSteps; ++iteration) {
+            float middle = std::sqrt(low * high);
+            std::fill(errors.begin(), errors.end(), 0.0f);
+            errors[meshIndex] = middle;
+            generateCandidateWithErrors(meshes, kind, errors, candidate);
+            if (passesStep(meshes, step, candidate)) {
+                budgets[meshIndex] = middle;
+                low = middle;
+                if (bestErrors.empty() || candidate.triangleCount < best.triangleCount) {
+                    best = candidate;
+                    bestErrors = errors;
+                    bestMeshIndex = meshIndex;
+                }
+            } else {
+                high = middle;
+                meshStoppedBy[meshIndex] = candidate.failedBy;
+            }
+        }
+        if (budgets[meshIndex] > 0.0f) {
+            budgetedMeshCount++;
         }
     }
-    if (bestError <= 0.0f) {
+    LodLimitKind bestStoppedBy = bestErrors.empty() ? LodLimitKind::NONE : meshStoppedBy[bestMeshIndex];
+    if (budgetedMeshCount > 1) {
+        Candidate combination;
+        std::vector<float> combinationErrors;
+        //full budgets are the top of the factor walk, when they pass nothing coarser is ever tried
+        LodLimitKind combinationStoppedBy = LodLimitKind::NONE;
+        generateCandidateWithErrors(meshes, kind, budgets, candidate);
+        if (passesStep(meshes, step, candidate)) {
+            combination = candidate;
+            combinationErrors = budgets;
+        } else {
+            combinationStoppedBy = candidate.failedBy;
+            float low = LOD_SEARCH_LOW_ERROR / LOD_SEARCH_HIGH_ERROR;
+            float high = 1.0f;
+            for (uint32_t iteration = 0; iteration < searchSteps; ++iteration) {
+                float middle = std::sqrt(low * high);
+                for (size_t meshIndex = 0; meshIndex < meshCount; ++meshIndex) {
+                    errors[meshIndex] = budgets[meshIndex] * middle;
+                }
+                generateCandidateWithErrors(meshes, kind, errors, candidate);
+                if (passesStep(meshes, step, candidate)) {
+                    low = middle;
+                    if (combinationErrors.empty() || candidate.triangleCount < combination.triangleCount) {
+                        combination = candidate;
+                        combinationErrors = errors;
+                    }
+                } else {
+                    high = middle;
+                    combinationStoppedBy = candidate.failedBy;
+                }
+            }
+        }
+        if (!combinationErrors.empty() && combination.triangleCount <= best.triangleCount) {
+            best = combination;
+            bestErrors = combinationErrors;
+            bestStoppedBy = combinationStoppedBy;
+        }
+    }
+    if (bestErrors.empty()) {
         //even the smallest simplification breaks a limit at this distance. A coarser step has its own distance
         //and its own limits, so it is still searched
         outOutcome.skipReason = LodSkipReason::NOTHING_FITS;
-        outOutcome.stoppedBy = stoppedBy;
+        outOutcome.stoppedBy = LodLimitKind::NONE;
+        outOutcome.meshRefusals = 0;
+        if (meshCount == 1) {
+            outOutcome.stoppedBy = meshStoppedBy[0];
+        } else {
+            for (size_t meshIndex = 0; meshIndex < meshCount; ++meshIndex) {
+                outOutcome.meshRefusals |= 1u << (uint32_t) meshStoppedBy[meshIndex];
+            }
+        }
         return false;
     }
-    fillOutcome(best, bestError, originalTriangles, outOutcome);
-    outOutcome.stoppedBy = stoppedBy;
+    fillOutcome(best, *std::max_element(bestErrors.begin(), bestErrors.end()), originalTriangles, outOutcome);
+    outOutcome.meshTargetErrors = bestErrors;
+    outOutcome.stoppedBy = bestStoppedBy;
     return true;
 }
 
@@ -332,7 +414,9 @@ bool LodLadder::buildForTriangleShare(const std::vector<MeshGeometry> &meshes, c
         std::cerr << "could not build a LOD step at " << share * 100.0f << " percent for " << assetPath << std::endl;
         return false;
     }
-    measureCandidate(meshes, step.distance, step.limits, best);//only for the panel, a typed share is obeyed
+    //a typed share is obeyed, these are for the panel and for selection, which reads measured at every reach
+    measureCandidate(meshes, step.distance, step.limits, best);
+    measureFilledAlone(meshes, step.distance, step.limits, best);
     fillOutcome(best, targetError, originalTriangles, outOutcome);
     return true;
 }
@@ -450,6 +534,7 @@ void LodLadder::assignMeshLodIndices(std::vector<LevelPlan> &outPlan) {
             LevelPlan plan;
             plan.targetError = outcome.targetError;
             plan.silhouetteOnly = welded;
+            plan.meshTargetErrors = outcome.meshTargetErrors;
             outPlan.push_back(plan);
             meshLodCount++;
         }
@@ -1020,6 +1105,7 @@ bool LodLadder::measureCandidate(const std::vector<MeshGeometry> &meshes, float 
     candidate.measured = LodPixels();
     candidate.clipped = false;
     candidate.failedBy = LodLimitKind::NONE;
+    candidate.filledByMesh = -1;
     if (meshes.empty() || distance <= 0.0f) {
         return false;
     }
@@ -1188,6 +1274,37 @@ bool LodLadder::measureCandidate(const std::vector<MeshGeometry> &meshes, float 
     }
     if (limits.normal >= 0.0f && measured.normal > limits.normal) {
         candidate.failedBy = LodLimitKind::NORMAL;
+        return false;
+    }
+    return true;
+}
+
+//only filled is judged alone: the glass hides the wall closing its window until it turns transparent or non
+//occluder, but a detail lying on another mesh may still vanish. Transparent skinned models aren't supported as of 0.7, so a skinned one is judged whole
+bool LodLadder::measureFilledAlone(const std::vector<MeshGeometry> &meshes, float distance, const LodPixels &limits,
+                                   Candidate &candidate) const {
+    if (meshes.size() < 2 || skinned) {
+        return true;
+    }
+    std::vector<MeshGeometry> singleMesh(1);
+    Candidate single;
+    single.silhouetteOnly = true;//filled reads only coverage and depth, this skips comparing uvs and normals
+    for (size_t meshIndex = 0; meshIndex < meshes.size() && meshIndex < candidate.meshIndices.size(); ++meshIndex) {
+        const std::vector<uint16_t> &meshIndices = candidate.meshIndices[meshIndex];
+        if (meshIndices.empty() || meshIndices.size() == meshes[meshIndex].indexCount) {
+            continue;//a mesh that is gone fills nothing, an untouched one is the original
+        }
+        singleMesh[0] = meshes[meshIndex];
+        single.meshIndices.assign(1, meshIndices);
+        single.triangleCount = meshIndices.size() / 3;
+        measureCandidate(singleMesh, distance, limits, single);
+        if (single.measured.filled > candidate.measured.filled) {
+            candidate.measured.filled = single.measured.filled;//selection reads it at every reach, not only here
+            candidate.filledByMesh = (int32_t) meshes[meshIndex].sourceMeshIndex;
+        }
+    }
+    if (limits.filled >= 0.0f && candidate.measured.filled > limits.filled) {
+        candidate.failedBy = LodLimitKind::FILLED;
         return false;
     }
     return true;

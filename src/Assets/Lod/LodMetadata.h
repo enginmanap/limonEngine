@@ -63,7 +63,7 @@ private:
     static tinyxml2::XMLElement *replaceVariant(tinyxml2::XMLDocument &document, tinyxml2::XMLElement *rootNode,
                                                 const char *sectionName, const std::string &flipAxes);
     static void writeOutcome(tinyxml2::XMLElement *stepNode, const char *prefix, const LodStep::Outcome &outcome);
-    static void readOutcome(const tinyxml2::XMLElement *stepNode, const char *prefix, LodStep::Outcome &outcome);
+    static bool readOutcome(const tinyxml2::XMLElement *stepNode, const char *prefix, LodStep::Outcome &outcome);
 };
 
 #endif //LIMONENGINE_LODMETADATA_H

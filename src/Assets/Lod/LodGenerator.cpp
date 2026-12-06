@@ -136,6 +136,10 @@ size_t LodGenerator::generate(GeneratorKind kind, float targetError, std::vector
     if (indices == nullptr || indexCount < 3 || vertices.empty()) {
         return 0;
     }
+    if (targetError <= 0.0f) {//a mesh the ladder left original, meshopt would still collapse its zero error edges
+        outIndices.assign(indices, indices + indexCount);
+        return indexCount;
+    }
     outIndices.resize(indexCount);
 
     size_t resultCount = 0;

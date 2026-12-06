@@ -482,7 +482,9 @@ ImGuiHelper::ImGuiHelper(std::shared_ptr<AssetManager> assetManager, OptionsUtil
     if (LimonFileSystem::readFile(EngineDataFiles::DEFAULT_FONT, fontData)) {
         void *atlasFontData = IM_ALLOC(fontData.size());//the atlas owns this and frees it with IM_FREE, so it can't be the vector's buffer
         memcpy(atlasFontData, fontData.data(), fontData.size());
-        io.Fonts->AddFontFromMemoryTTF(atlasFontData, static_cast<int>(fontData.size()), 12.f, &config);
+        //the default range stops at 0xFF, these are the LOD panel's markers. The atlas reads the list when it builds, so it has to outlive this
+        static const ImWchar EDITOR_GLYPH_RANGES[] = {0x0020, 0x00FF, 0x25B2, 0x25B2, 0x25CB, 0x25CB, 0x2666, 0x2666, 0};
+        io.Fonts->AddFontFromMemoryTTF(atlasFontData, static_cast<int>(fontData.size()), 12.f, &config, EDITOR_GLYPH_RANGES);
     } else {
         std::cerr << "Could not read " << EngineDataFiles::DEFAULT_FONT << ", editor uses the ImGui default font." << std::endl;
     }

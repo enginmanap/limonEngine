@@ -246,18 +246,36 @@ void ModelAsset::buildLodLevels(LodLadder::BuildMode buildMode) {
     std::vector<LodLadder::LevelPlan> plan;
     lodLadder.build(geometry, buildMode, plan);
 
+    //generators and per mesh errors follow geometry order, which skips empty meshes, so never index them by mesh
+    for (size_t level = 0; level < plan.size(); ++level) {
+        //empty is one shared error, as a typed share builds it. A short list would hand the rest the largest error
+        if (!plan[level].meshTargetErrors.empty() && plan[level].meshTargetErrors.size() != geometry.size()) {
+            std::cerr << "LOD level " << level << " of " << name << " has " << plan[level].meshTargetErrors.size()
+                      << " mesh errors for " << geometry.size() << " meshes, exiting." << std::endl;
+            exit(-1);
+        }
+    }
+    std::vector<std::vector<LodLadder::LevelPlan>> meshPlans(geometry.size(), plan);
     bool anyMeshNeedsBuild = false;
-    for (size_t meshIndex = 0; meshIndex < meshes.size(); ++meshIndex) {
-        if (!meshes[meshIndex]->hasLodsFor(plan)) {
+    for (size_t geometryIndex = 0; geometryIndex < geometry.size(); ++geometryIndex) {
+        for (size_t level = 0; level < plan.size(); ++level) {
+            LodLadder::LevelPlan &meshLevel = meshPlans[geometryIndex][level];
+            if (!plan[level].meshTargetErrors.empty()) {
+                meshLevel.targetError = plan[level].meshTargetErrors[geometryIndex];
+            }
+            meshLevel.meshTargetErrors.clear();
+        }
+        if (!meshes[geometry[geometryIndex].sourceMeshIndex]->hasLodsFor(meshPlans[geometryIndex])) {
             anyMeshNeedsBuild = true;
         }
     }
     if (anyMeshNeedsBuild) {
         //preparing the simplifier inputs is the expensive part, so it waits until something actually builds
         lodLadder.prepareGenerators(geometry);
-        for (size_t meshIndex = 0; meshIndex < meshes.size(); ++meshIndex) {
-            if (!meshes[meshIndex]->hasLodsFor(plan)) {
-                meshes[meshIndex]->buildLods(lodLadder.getGenerator(meshIndex), plan);
+        for (size_t geometryIndex = 0; geometryIndex < geometry.size(); ++geometryIndex) {
+            MeshAsset *mesh = meshes[geometry[geometryIndex].sourceMeshIndex].get();
+            if (!mesh->hasLodsFor(meshPlans[geometryIndex])) {
+                mesh->buildLods(lodLadder.getGenerator(geometryIndex), meshPlans[geometryIndex]);
             }
         }
     }
@@ -289,6 +307,7 @@ void ModelAsset::buildLodGeometry(std::vector<LodLadder::MeshGeometry> &outGeome
             continue;
         }
         LodLadder::MeshGeometry entry;
+        entry.sourceMeshIndex = (uint32_t) meshIndex;
         entry.vertices = &meshVertices;
         entry.normals = &meshes[meshIndex]->getNormals();
         if (meshes[meshIndex]->isAnimatedPart()) {
