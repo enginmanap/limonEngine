@@ -37,3 +37,9 @@
 [submodule "libs/miniz"]
 	path = libs/miniz
 	url = https://github.com/richgel999/miniz.git
+[submodule "libs/capstone"]
+	path = libs/capstone
+	url = https://github.com/capstone-engine/capstone.git
+[submodule "libs/zstd"]
+	path = libs/zstd
+	url = https://github.com/facebook/zstd.git

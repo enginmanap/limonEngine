@@ -107,7 +107,48 @@ endif()
 set(TRACY_ON_DEMAND ON CACHE BOOL "Enable on-demand profiling" FORCE)
 set(TRACY_STATIC OFF CACHE BOOL "Build Tracy as a shared library" FORCE)
 add_subdirectory("libs/tracy")
-include("libs/tracy/cmake/vendor.cmake")
+
+# only what server.cmake links. tracy's vendor.cmake is for its GUI, and its dtl glob run from here picks up every .hpp in the repo
+#capstone and zstd are pinned to what tracy's vendor.cmake asks for (6.0.0-Alpha5, v1.5.7), tracy's server code follows those versions
+set(CAPSTONE_X86_ATT_DISABLE ON CACHE BOOL "" FORCE)
+set(CAPSTONE_ALPHA_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_ARC_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_HPPA_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_LOONGARCH_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_M680X_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_M68K_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_MIPS_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_MOS65XX_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_PPC_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_SPARC_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_SYSTEMZ_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_XCORE_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_TRICORE_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_TMS320C64X_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_EVM_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_WASM_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_BPF_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_RISCV_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_SH_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_XTENSA_SUPPORT OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_BUILD_MACOS_THIN ON CACHE BOOL "" FORCE)
+add_subdirectory("libs/capstone/" EXCLUDE_FROM_ALL)
+add_library(TracyCapstone INTERFACE)
+target_include_directories(TracyCapstone INTERFACE ${CMAKE_SOURCE_DIR}/libs/capstone/include/capstone)
+target_link_libraries(TracyCapstone INTERFACE capstone_static)
+
+set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+add_subdirectory("libs/zstd/build/cmake/" EXCLUDE_FROM_ALL)
+
+include("libs/tracy/cmake/CPM.cmake")
+CPMAddPackage(
+    NAME PPQSort
+    GITHUB_REPOSITORY GabTux/PPQSort
+    VERSION 1.0.6
+    PATCHES
+        "${CMAKE_SOURCE_DIR}/libs/tracy/cmake/ppqsort-nodebug.patch"
+    EXCLUDE_FROM_ALL TRUE
+)
 include("libs/tracy/cmake/server.cmake")
 
 # TracyServer and PPQSort heavily depend on C++20 standard library features
