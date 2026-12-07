@@ -348,24 +348,21 @@ void Model::evaluatePose() {
             cullingEntry->modelAsset->getTransform(animationTime, animationLooped, animationName, boneTransforms);
         }
         //written even while disconnected, reconnecting would otherwise bring back the bind pose shape
-        btVector3 scale;
-        if(isScaled) {
-            scale = this->getRigidBody()->getCollisionShape()->getLocalScaling();
-            this->getRigidBody()->getCollisionShape()->setLocalScaling(btVector3(1, 1, 1));
-        }
-        for (unsigned int i = 0; i < boneTransforms.size(); ++i) {
-            if (boneIdCompoundChildMap.find(i) != boneIdCompoundChildMap.end()) {
-                btTransform transform;
-                transform.setFromOpenGLMatrix(glm::value_ptr(boneTransforms[i]));
-                compoundShape->updateChildTransform(boneIdCompoundChildMap[i], transform, false);
-                boneTransforms[i] = centerOffsetMatrix * boneTransforms[i];
+        //the compound keeps child origins scaled, scaling ours here is what setLocalScaling would do. Toggling the
+        //scale around the updates instead rescans every hull's points twice per tick
+        const btVector3 compoundScale = compoundShape->getLocalScaling();
+        for (const std::pair<const uint32_t, uint32_t>& boneChild : boneIdCompoundChildMap) {
+            if (boneChild.first >= boneTransforms.size()) {
+                continue;
             }
+            btTransform transform;
+            transform.setFromOpenGLMatrix(glm::value_ptr(boneTransforms[boneChild.first]));
+            transform.setOrigin(transform.getOrigin() * compoundScale);
+            compoundShape->updateChildTransform(boneChild.second, transform, false);
+            boneTransforms[boneChild.first] = centerOffsetMatrix * boneTransforms[boneChild.first];
         }
         for (uint32_t boneID : unskinnedBoneIDs) {
             boneTransforms[boneID] = centerOffsetMatrix * boneTransforms[boneID];//like the hull bones above, or a bone attachment pivots off by centerOffset
-        }
-        if(isScaled) {
-            this->getRigidBody()->getCollisionShape()->setLocalScaling(scale);
         }
         compoundShape->recalculateLocalAabb();
         updateAABB();

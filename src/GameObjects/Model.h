@@ -189,21 +189,16 @@ public:
     btCompoundShape *getCompoundShapeForSweepTest(std::vector<btCollisionShape *> &childrenPhysicsShapes) const {
         std::map<uint32_t, uint32_t> boneIdCompoundChildMapTemp;
         btCompoundShape *compoundShape = cullingEntry->modelAsset->getCompoundShapeForMass(1, boneIdCompoundChildMapTemp, childrenPhysicsShapes);
-        btVector3 scale;
-        if(isScaled) {
-            scale = GLMConverter::GLMToBlt(this->getTransformation()->getScale());
-            compoundShape->setLocalScaling(btVector3(1, 1, 1));
-        }
-        unsigned int i = 0;
-        for (; i < boneTransforms.size(); ++i) {
-            if (boneIdCompoundChildMapTemp.find(i) != boneIdCompoundChildMapTemp.end()) {
-                btTransform transform;
-                transform.setFromOpenGLMatrix(glm::value_ptr(boneTransforms[i]));
-                compoundShape->updateChildTransform(boneIdCompoundChildMapTemp.at(i), transform, false);
+        for (const std::pair<const uint32_t, uint32_t>& boneChild : boneIdCompoundChildMapTemp) {//a new compound, still unscaled
+            if (boneChild.first >= boneTransforms.size()) {
+                continue;
             }
+            btTransform transform;
+            transform.setFromOpenGLMatrix(glm::value_ptr(boneTransforms[boneChild.first]));
+            compoundShape->updateChildTransform(boneChild.second, transform, false);
         }
         if(isScaled) {
-            compoundShape->setLocalScaling(scale);
+            compoundShape->setLocalScaling(GLMConverter::GLMToBlt(this->getTransformation()->getScale()));
         }
         compoundShape->recalculateLocalAabb();
         compoundShape->createAabbTreeFromChildren();
