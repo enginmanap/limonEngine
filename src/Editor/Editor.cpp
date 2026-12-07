@@ -3272,14 +3272,16 @@ void Editor::applyDeferredAssetChanges() {
     }
 
     //last, because a conversion above re-bakes every occluder level and culling reads those too
-    for (auto objectIt = world->objects.begin(); objectIt != world->objects.end(); ++objectIt) {
-        if (regeneratedAssets.count(objectIt->second->getModelAsset()) == 0) {
-            continue;
+    if (!regeneratedAssets.empty()) {
+        for (auto objectIt = world->objects.begin(); objectIt != world->objects.end(); ++objectIt) {
+            if (regeneratedAssets.count(objectIt->second->getModelAsset()) == 0) {
+                continue;
+            }
+            //same shape as the flip change path above: take the model out of every render list by id rather than
+            //emptying the lists. Emptying them stranded static objects, because a camera that has not moved only
+            //re-checks objects that have. Marking it dirty is what brings it back with the new levels
+            objectIt->second->setDirtyForFrustum();
         }
-        //same shape as the flip change path above: take the model out of every render list by id rather than
-        //emptying the lists. Emptying them stranded static objects, because a camera that has not moved only
-        //re-checks objects that have. Marking it dirty is what brings it back with the new levels
-        objectIt->second->setDirtyForFrustum();
     }
 }
 ImGuiImageWrapper* Editor::renderModelPreview(Model* model, int32_t forcedLodLevel, uint32_t width, uint32_t height, ModelPreviewPlayback &playback, std::shared_ptr<GraphicsProgram> graphicsProgram) {
