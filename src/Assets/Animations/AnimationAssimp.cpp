@@ -12,18 +12,16 @@
 
 //FIXME there must be a better way then is found.
 //FIXME requiring node name should not be a thing
-bool AnimationAssimp::calculateTransform(const std::string& nodeName, float time, Transformation& transformation) const {
-    bool status = false;
-    if (nodes.find(nodeName) == nodes.end()) { //if the bone has no animation, it can happen
-        return status;
+bool AnimationAssimp::calculateNodeTransform(const std::string& nodeName, float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const {
+    std::unordered_map<std::string, std::shared_ptr<AnimationNode>>::const_iterator nodeIterator = nodes.find(nodeName);
+    if (nodeIterator == nodes.end()) { //if the bone has no animation, it can happen
+        return false;
     }
-    status = true;
-    std::shared_ptr<AnimationNode> nodeAnimation = nodes.at(nodeName);
-
-    transformation.setTransformations(nodeAnimation->getPositionVector(time),
-    nodeAnimation->getScalingVector(time),
-    nodeAnimation->getRotationQuat(time));
-    return status;
+    const AnimationNode& nodeAnimation = *nodeIterator->second;
+    translate = nodeAnimation.getPositionVector(time);
+    scale = nodeAnimation.getScalingVector(time);
+    orientation = nodeAnimation.getRotationQuat(time);
+    return true;
 }
 
 AnimationAssimp::AnimationAssimp(aiAnimation *assimpAnimation) {

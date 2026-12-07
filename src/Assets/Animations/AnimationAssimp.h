@@ -33,7 +33,7 @@ class AnimationAssimp : public AnimationInterface {
 public:
     AnimationAssimp(aiAnimation *assimpAnimation);
 
-    bool calculateTransform(const std::string& nodeName, float time, Transformation& transformation) const;
+    bool calculateNodeTransform(const std::string& nodeName, float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const override;
 
     float getTicksPerSecond() const {
         return ticksPerSecond;

@@ -29,7 +29,7 @@ public:
     AnimationAssimpSection(AnimationAssimpSection&&) noexcept = default;
     AnimationAssimpSection& operator=(AnimationAssimpSection&&) noexcept = default;
 
-    bool calculateTransform(const std::string& nodeName, float time, Transformation& transformation) const;
+    bool calculateNodeTransform(const std::string& nodeName, float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const override;
 
     float getTicksPerSecond() const {
         return baseAnimation->getTicksPerSecond();

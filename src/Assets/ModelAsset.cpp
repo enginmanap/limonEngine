@@ -1084,9 +1084,12 @@ void ModelAsset::traverseAndSetJointTransform(std::shared_ptr<const BoneNode> bo
     if (boneNode == nullptr) {
         return;
     }
-    Transformation tf;
-    bool status = animation->calculateTransform(boneNode->name, timeInTicks, tf);
-    glm::mat4 nodeTransform = status ? tf.getWorldTransform() : boneNode->transformation;
+    glm::vec3 translate, scale;
+    glm::quat orientation;
+    glm::mat4 nodeTransform = boneNode->transformation;
+    if (animation->calculateNodeTransform(boneNode->name, timeInTicks, translate, scale, orientation)) {
+        nodeTransform = glm::translate(glm::mat4(1.0f), translate) * glm::mat4_cast(glm::normalize(orientation)) * glm::scale(glm::mat4(1.0f), scale);
+    }
     nodeTransform = parentTransform * nodeTransform;
 
     if (boneNode->boneID < outJointTransforms.size()) {

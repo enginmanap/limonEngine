@@ -8,10 +8,10 @@
 #include <iostream>
 #include "AnimationNode.h"
 
-bool AnimationCustom::calculateTransform(const std::string& nodeName [[gnu::unused]], float time, Transformation& transformation) const {
-    transformation.setTransformations(animationNode->getPositionVector(time),
-    animationNode->getScalingVector(time),
-    animationNode->getRotationQuat(time));
+bool AnimationCustom::calculateNodeTransform(const std::string& nodeName [[gnu::unused]], float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const {
+    translate = animationNode->getPositionVector(time);
+    scale = animationNode->getScalingVector(time);
+    orientation = animationNode->getRotationQuat(time);
     return true;
 }
 
