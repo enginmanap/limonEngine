@@ -43,12 +43,13 @@ private:
 
     ActorInterface *AIActor = nullptr;
     std::shared_ptr<AssetManager> assetManager;
-    std::string animationName;
+    std::string animationName;//as it was set, for the world save, the editor and the API. An unknown name plays the first animation but is kept as given, the hash can't give it back
+    uint64_t animationNameHash = 0;//what the asset plays it by, 0 for the empty name. Hashed when the name is set, not per tick
     //float, not an integer type. animationTimeScale below can be 0.01, which truncates to a 0ms advance every tick
     float animationTime = 0.0f;
     bool animationLooped = true;
 
-    std::string animationNameOld;
+    uint64_t animationNameOldHash = 0;//0 for the bind pose, nothing needs the old name itself
     float animationTimeOld = 0.0f;
     bool animationLoopedOld = true;
 
@@ -257,6 +258,7 @@ public:
 
     void setAnimation(const std::string &animationName, bool looped = true) {
         this->animationName = animationName;
+        this->animationNameHash = animationName.empty() ? 0 : hash(animationName);
         this->animationTime = 0;
 
         this->animationLooped = looped;
@@ -264,11 +266,12 @@ public:
     }
 
     void setAnimationWithBlend(const std::string &animationName, bool looped = true, uint64_t blendTime = 100) {
-        this->animationNameOld = this->animationName;
+        this->animationNameOldHash = this->animationNameHash;
         this->animationTimeOld = this->animationTime;
         this->animationLoopedOld = this->animationLooped;
 
         this->animationName = animationName;
+        this->animationNameHash = animationName.empty() ? 0 : hash(animationName);
         this->animationTime = 0;
         this->animationLooped = looped;
 

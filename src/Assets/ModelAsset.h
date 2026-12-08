@@ -66,6 +66,8 @@ private:
     bool reverseWinding = false;
 
     std::map<std::string, std::shared_ptr<AnimationInterface>> animations;//shared for animation sections
+    //the same animations by the hash of their name, built at load. A section saved under a taken name only replaces the value, the iterator stays
+    std::unordered_map<uint64_t, std::map<std::string, std::shared_ptr<AnimationInterface>>::const_iterator> animationsByNameHash;
     std::vector<BoneNode> skeleton;//depth first, a node's index is its bone ID. Meshes look their bones up by name here while they are built
 
     glm::vec3 boundingBoxMin;
@@ -110,6 +112,10 @@ private:
     void appendSkeletonNodes(const aiNode *node, int32_t parentIndex, const std::set<const aiNode *> *keptNodes = nullptr);
     //at the end of a load, on the loader thread before the asset is handed out
     void bindAnimationsToSkeleton();
+    void indexAnimations();
+    void indexAnimation(std::map<std::string, std::shared_ptr<AnimationInterface>>::const_iterator animation);
+    //nullptr for the bind pose: a 0 hash, or no animations at all
+    const AnimationInterface *findAnimation(uint64_t animationNameHash) const;
     const AnimationKeys &getBoundKeys(const AnimationInterface &animation, float &timeOffset) const;
 
     void traverseAndSetTransform(const AnimationInterface &animation, float timeInTicks, std::vector<glm::mat4> &transforms) const;
@@ -234,22 +240,23 @@ public:
      * This method is used to request a specific animations transform array for a specific time. If looped is false,
      * it will return if the given time was after or equals final frame. It interpolates by time automatically.
      *
+     * @param animationNameHash ::hash of the animation name, 0 for the bind pose. An unknown one plays the first animation
      * @param time Requested animation time in miliseconds.
      * @param looped if animation should loop or not. Effects return.
-     * @param animationName name of animation to seek.
      * @param transformMatrix transform matrix list for bones
      *
-     * @return if last frame of animation is played for not looped animation. Always true for looped ones.
+     * @return if last frame of animation is played for not looped animation. Always false for looped ones, true for the bind pose.
      */
-    bool getTransform(float time, bool looped, std::string animationName, std::vector<glm::mat4> &transformMatrix) const; //this method takes vector to avoid copying it
+    bool getTransform(uint64_t animationNameHash, float time, bool looped, std::vector<glm::mat4> &transformMatrix) const; //this method takes vector to avoid copying it
 
     // only returns if animation finished, without calculating animation itself. Used to skip getTransform which does calculate all bone transforms.
     // Why do we wanna skip it? because object might be out of view, so we might wanna only activate physics on object, if it is still animating
-    bool isAnimationFinished(const std::string &animationName, float time, bool looped) const;
+    bool isAnimationFinished(uint64_t animationNameHash, float time, bool looped) const;
 
-    bool getTransformBlended(std::string animationName1, float time1, bool looped1,
-                                         std::string animationName2, float time2, bool looped2,
-                                         float blendFactor, std::vector<glm::mat4> &transformMatrixVector) const;
+    //a 0 hash side is the bind pose, the other side plays alone then. Both 0 gives the bind pose
+    bool getTransformBlended(uint64_t animationNameHashOld, float timeOld, bool loopedOld,
+                             uint64_t animationNameHashNew, float timeNew, bool loopedNew,
+                             float blendFactor, std::vector<glm::mat4> &transformMatrixVector) const;
 
     /**
      * Editor Only

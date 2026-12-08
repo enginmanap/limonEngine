@@ -569,7 +569,8 @@ float PreviewRenderer::poseModelPreview(Model* model, std::vector<glm::mat4> &ou
         std::vector<glm::mat4> skinningMatrices(NR_BONE);
         // get transform and get joint transform can be combined, but we don't want to, because that would change the hot path
         // logic for editor. This split is intentional
-        model->getModelAsset()->getTransform(previewAnimationTime, true, model->getAnimationName(), skinningMatrices);
+        const std::string animationName = model->getAnimationName();
+        model->getModelAsset()->getTransform(animationName.empty() ? 0 : hash(animationName), previewAnimationTime, true, skinningMatrices);
         model->getModelAsset()->getJointTransforms(previewAnimationTime, true, model->getAnimationName(), outJointTransforms);
         world->frameData.setBoneTransforms(modelPreview.rigId, skinningMatrices);
         //goes up with the next frame's uploadFrameData, so the preview shows last frame's pose

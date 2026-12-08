@@ -312,11 +312,11 @@ void Model::advanceAnimationClock(uint32_t time) {
                 animationBlend = false; // no need to blend anymore, the pose is fully the new animation.
             }
             //getTransformBlended reports a missing name as not finished
-            animationLastFramePlayed = !animationNameOld.empty() && !animationName.empty() &&
-                                       cullingEntry->modelAsset->isAnimationFinished(animationNameOld, animationTimeOld, animationLoopedOld) &&
-                                       cullingEntry->modelAsset->isAnimationFinished(animationName, animationTime, animationLooped);
+            animationLastFramePlayed = animationNameOldHash != 0 && animationNameHash != 0 &&
+                                       cullingEntry->modelAsset->isAnimationFinished(animationNameOldHash, animationTimeOld, animationLoopedOld) &&
+                                       cullingEntry->modelAsset->isAnimationFinished(animationNameHash, animationTime, animationLooped);
         } else {
-            animationLastFramePlayed = cullingEntry->modelAsset->isAnimationFinished(animationName, animationTime, animationLooped);
+            animationLastFramePlayed = cullingEntry->modelAsset->isAnimationFinished(animationNameHash, animationTime, animationLooped);
         }
         posePending = true;
     }
@@ -341,11 +341,14 @@ void Model::evaluatePose() {
     if(posePending) {
         if(animationBlend) {
             float blendFactor = std::min(1.0f, (float)animationTime / (float)animationBlendTime);
-            cullingEntry->modelAsset->getTransformBlended(animationNameOld, animationTimeOld, animationLoopedOld,
-                                            animationName, animationTime, animationLooped,
+            if ((animationNameOldHash == 0) != (animationNameHash == 0)) {
+                std::cerr << "Animation blend fail, " << (animationNameOldHash == 0 ? "old" : "new") << " animation not found" << std::endl;
+            }
+            cullingEntry->modelAsset->getTransformBlended(animationNameOldHash, animationTimeOld, animationLoopedOld,
+                                            animationNameHash, animationTime, animationLooped,
                                             blendFactor, boneTransforms);
         } else {
-            cullingEntry->modelAsset->getTransform(animationTime, animationLooped, animationName, boneTransforms);
+            cullingEntry->modelAsset->getTransform(animationNameHash, animationTime, animationLooped, boneTransforms);
         }
         //written even while disconnected, reconnecting would otherwise bring back the bind pose shape
         //the compound keeps child origins scaled, scaling ours here is what setLocalScaling would do. Toggling the
@@ -1438,10 +1441,11 @@ Model::Model(const Model &otherModel, uint32_t objectID, CullingEntry* cullingEn
     this->updateAABB();
 
     this->animationName = otherModel.animationName;
+    this->animationNameHash = otherModel.animationNameHash;
     this->animationTime = otherModel.animationTime;
     this->animationLooped = otherModel.animationLooped;
 
-    this->animationNameOld = otherModel.animationNameOld;
+    this->animationNameOldHash = otherModel.animationNameOldHash;
     this->animationTimeOld = otherModel.animationTimeOld;
     this->animationLoopedOld = otherModel.animationLoopedOld;
 

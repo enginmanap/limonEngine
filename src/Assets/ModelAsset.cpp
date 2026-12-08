@@ -22,6 +22,7 @@
 #include "../Utils/GLMUtils.h"
 #include "Animations/AnimationAssimp.h"
 #include "limonAPI/Graphics/GraphicsInterface.h"
+#include "limonAPI/util/HashUtil.h"
 #include "Animations/AnimationAssimpSection.h"
 #include "../../libs/ImGui/imgui.h"
 
@@ -173,7 +174,11 @@ void ModelAsset::loadCPUPart() {
     //Implicit call to import.FreeScene(), and removal of scene.
 
     bindAnimationsToSkeleton();
-    this->deserializeCustomizations();//sections need no binding, their base is bound
+    indexAnimations();
+    if (AssetManager::hasLoadFailed()) {
+        return;
+    }
+    this->deserializeCustomizations();//sections need no binding, their base is bound. They index themselves
 
     buildPhysicsMeshes();
 }
@@ -361,6 +366,7 @@ void ModelAsset::loadConvertedCPUPart() {
     //every mesh keeps the ranges it was deserialized with
     buildLodLevels(LodLadder::BuildMode::NORMAL);
     bindAnimationsToSkeleton();
+    indexAnimations();
 #else
     std::cerr << "Limon compiled without limonmodel support, " << name << " can't be loaded. Compile should define \"CEREAL_SUPPORT\". Exiting..." << std::endl;
     exit(-1);
@@ -773,48 +779,66 @@ void ModelAsset::appendSkeletonNodes(const aiNode *node, int32_t parentIndex, co
     skeleton[boneID].subtreeEnd = static_cast<uint32_t>(skeleton.size());//not a reference above, the children grow the vector
 }
 
+void ModelAsset::indexAnimations() {
+    animationsByNameHash.clear();
+    for (std::map<std::string, std::shared_ptr<AnimationInterface>>::const_iterator animation = animations.begin(); animation != animations.end(); ++animation) {
+        indexAnimation(animation);
+        if (AssetManager::hasLoadFailed()) {
+            return;
+        }
+    }
+}
+
+void ModelAsset::indexAnimation(std::map<std::string, std::shared_ptr<AnimationInterface>>::const_iterator animation) {
+    const uint64_t animationNameHash = hash(animation->first);
+    std::unordered_map<uint64_t, std::map<std::string, std::shared_ptr<AnimationInterface>>::const_iterator>::const_iterator indexed = animationsByNameHash.find(animationNameHash);
+    if (animationNameHash == 0 || (indexed != animationsByNameHash.end() && indexed->second->first != animation->first)) {
+        //0 is the bind pose, and a second name with the same hash would play the other one's animation
+        AssetManager::failLoad("Animation " + animation->first + " of " + name + " hashes the same as another animation name or the bind pose, rename it.");
+        return;
+    }
+    animationsByNameHash[animationNameHash] = animation;
+}
+
+const AnimationInterface *ModelAsset::findAnimation(uint64_t animationNameHash) const {
+    if (animationNameHash == 0 || animations.empty()) {
+        return nullptr;//bind pose
+    }
+    std::unordered_map<uint64_t, std::map<std::string, std::shared_ptr<AnimationInterface>>::const_iterator>::const_iterator found = animationsByNameHash.find(animationNameHash);
+    if (found == animationsByNameHash.end()) {
+        return animations.begin()->second.get();//an unknown name plays the first animation, as playback always did
+    }
+    return found->second->second.get();
+}
+
 /**
  * Blends two animations to generate transform matrix vector
  *
- * @param animationName1
- * @param time1
- * @param looped1
- * @param animationName2
- * @param time2
- * @param looped2
+ * @param animationNameHashOld ::hash of the name, 0 for the bind pose
+ * @param timeOld
+ * @param loopedOld
+ * @param animationNameHashNew ::hash of the name, 0 for the bind pose
+ * @param timeNew
+ * @param loopedNew
  * @param blendFactor
  * @param transformMatrixVector
  * @return returns true if both of the animations set their last frames. If any were looped, never returns true.
  */
-bool ModelAsset::getTransformBlended(std::string animationNameOld, float timeOld, bool loopedOld,
-                                     std::string animationNameNew, float timeNew, bool loopedNew,
+bool ModelAsset::getTransformBlended(uint64_t animationNameHashOld, float timeOld, bool loopedOld,
+                                     uint64_t animationNameHashNew, float timeNew, bool loopedNew,
                                                 float blendFactor,
                                                 std::vector<glm::mat4> &transformMatrix) const {
-
-/*
-    for(auto it = animations.begin(); it != animations.end(); it++) {
-        std::cout << "Animations name: " << it->first << " size " << animations.size() <<std::endl;
-    }
-    */
-    if((animationNameOld.empty() || animationNameOld == "") &&
-      (animationNameNew.empty() || animationNameNew == "")) {
+    const AnimationInterface *currentAnimationOld = findAnimation(animationNameHashOld);
+    const AnimationInterface *currentAnimationNew = findAnimation(animationNameHashNew);
+    if(currentAnimationOld == nullptr && currentAnimationNew == nullptr) {
         //if no animation name is provided, we return bind pose by default
         setBindPose(transformMatrix);
-        //std::cout << "bind pose returned. for animation name [" << animationNameOld << "]"<< std::endl;
         return true;
     }
 
-    std::shared_ptr<const AnimationInterface> currentAnimationOld = nullptr;
     float animationTimeOld = 0.0f;
     bool isFinishedOld = false;
-    if(!(animationNameOld.empty() ||animationNameOld == "")) {
-        if (animations.find(animationNameOld) != animations.end()) {
-            currentAnimationOld = animations.at(animationNameOld);
-        } else {
-            //std::cerr << "Animation " << animationNameOld << " not found, playing first animation. " << std::endl;
-            currentAnimationOld = animations.begin()->second;
-        }
-
+    if(currentAnimationOld != nullptr) {
         float ticksPerSecond;
         if (currentAnimationOld->getTicksPerSecond() != 0) {
             ticksPerSecond = currentAnimationOld->getTicksPerSecond();
@@ -835,17 +859,9 @@ bool ModelAsset::getTransformBlended(std::string animationNameOld, float timeOld
         }
     }
 
-    std::shared_ptr<const AnimationInterface> currentAnimationNew = nullptr;
     float animationTimeNew = 0.0f;
     bool isFinishedNew = false;
-    if(!(animationNameNew.empty() ||animationNameNew == "")) {
-        if (animations.find(animationNameNew) != animations.end()) {
-            currentAnimationNew = animations.at(animationNameNew);
-        } else {
-            //std::cerr << "Animation " << animationNameNew << " not found, playing first animation. " << std::endl;
-            currentAnimationNew = animations.begin()->second;
-        }
-
+    if(currentAnimationNew != nullptr) {
         float ticksPerSecond;
         if (currentAnimationNew->getTicksPerSecond() != 0) {
             ticksPerSecond = currentAnimationNew->getTicksPerSecond();
@@ -866,13 +882,10 @@ bool ModelAsset::getTransformBlended(std::string animationNameOld, float timeOld
         }
     }
 
-    //at this point, it is possible one of the animations doesn't exists, if both didn't we would have returned bind pose.
-    //if one of them is not found, return single animation, and log the issue
+    //one of them may be the bind pose, the other plays alone then. Model reports that, it has the names
     if(currentAnimationOld == nullptr) {
-        std::cerr << "Animation blend fail, old animation "<< animationNameOld <<" not found" << std::endl;
         traverseAndSetTransform(*currentAnimationNew, animationTimeNew, transformMatrix);
     } else if(currentAnimationNew == nullptr) {
-        std::cerr << "Animation blend fail, new animation "<< animationNameNew <<" not found" << std::endl;
         traverseAndSetTransform(*currentAnimationOld, animationTimeOld, transformMatrix);
     } else {
         traverseAndSetTransformBlended(*currentAnimationOld, animationTimeOld,
@@ -886,32 +899,18 @@ bool ModelAsset::getTransformBlended(std::string animationNameOld, float timeOld
  * This method is used to request a specific animations transform array for a specific time. If looped is false,
  * it will return if the given time was after or equals final frame. It interpolates by time automatically.
  *
+ * @param animationNameHash ::hash of the animation name, 0 for the bind pose. An unknown one plays the first animation
  * @param time Requested animation time in miliseconds.
  * @param looped if animation should loop or not. Effects return.
- * @param animationName name of animation to seek.
  * @param transformMatrix transform matrix list for bones
  *
- * @return if last frame of animation is played for not looped animation. Always false for looped ones.
+ * @return if last frame of animation is played for not looped animation. Always false for looped ones, true for the bind pose.
  */
-bool ModelAsset::getTransform(float time, bool looped, std::string animationName, std::vector<glm::mat4> &transformMatrix) const {
-/*
-    for(auto it = animations.begin(); it != animations.end(); it++) {
-        std::cout << "Animations name: " << it->first << " size " << animations.size() <<std::endl;
-    }
-    */
-    if(animationName.empty() || animationName == "") {
-        //this means return to bind pose
+bool ModelAsset::getTransform(uint64_t animationNameHash, float time, bool looped, std::vector<glm::mat4> &transformMatrix) const {
+    const AnimationInterface *currentAnimation = findAnimation(animationNameHash);
+    if(currentAnimation == nullptr) {
         setBindPose(transformMatrix);
-        //std::cout << "bind pose returned. for animation name [" << animationName << "]"<< std::endl;
         return true;
-    }
-
-    std::shared_ptr<const AnimationInterface> currentAnimation;
-    if(animations.find(animationName) != animations.end()) {
-        currentAnimation = animations.at(animationName);
-    } else {
-        //std::cerr << "Animation " << animationName << " not found, playing first animation. " << std::endl;
-        currentAnimation = animations.begin()->second;
     }
 
     float animationTime;
@@ -939,15 +938,10 @@ bool ModelAsset::getTransform(float time, bool looped, std::string animationName
     return result;
 }
 
-bool ModelAsset::isAnimationFinished(const std::string &animationName, float time, bool looped) const {
-    if (animationName.empty()) {
+bool ModelAsset::isAnimationFinished(uint64_t animationNameHash, float time, bool looped) const {
+    const AnimationInterface *currentAnimation = findAnimation(animationNameHash);
+    if (currentAnimation == nullptr) {
         return true;//bind pose
-    }
-    std::shared_ptr<const AnimationInterface> currentAnimation;
-    if (animations.find(animationName) != animations.end()) {
-        currentAnimation = animations.at(animationName);
-    } else {
-        currentAnimation = animations.begin()->second;
     }
     float ticksPerSecond = currentAnimation->getTicksPerSecond() != 0 ? currentAnimation->getTicksPerSecond() : TICK_PER_SECOND;
     float requestedTime = (time / 1000.0f) * ticksPerSecond;
@@ -1158,6 +1152,10 @@ bool ModelAsset::addAnimationAsSubSequence(const std::string &baseAnimationName,
     std::shared_ptr<AnimationAssimpSection> animation = std::make_shared<AnimationAssimpSection>(animationAssimp, startTime, endTime);
 
     this->animations[newAnimationName] = animation;
+    indexAnimation(this->animations.find(newAnimationName));//outside a load a failure here exits
+    if (AssetManager::hasLoadFailed()) {
+        return false;
+    }
 
     this->animationSections.push_back(AnimationSection(baseAnimationName, newAnimationName, startTime, endTime));
     std::cout << "animation created and added to sections" << std::endl;
@@ -1268,6 +1266,9 @@ void ModelAsset::deserializeCustomizations() {
                     } else {
                         float endTime = std::stof(endTimeNode->GetText());
                         this->addAnimationAsSubSequence(baseName, animationSectionName, startTime, endTime);
+                        if (AssetManager::hasLoadFailed()) {
+                            return;
+                        }
                     }
                 }
             }
