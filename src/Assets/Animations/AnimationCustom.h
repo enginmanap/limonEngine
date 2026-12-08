@@ -8,7 +8,6 @@
 
 #include "AnimationNode.h"
 #include "../../Transformation.h"
-#include "AnimationInterface.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,7 +15,7 @@
 #include <cereal/access.hpp>
 #endif
 
-class AnimationCustom : public AnimationInterface {
+class AnimationCustom {
     friend class AnimationLoader;
     friend struct AnimationSequenceInterface;
 public:
@@ -61,7 +60,8 @@ public:
         sectionNames = newSectionNames;
     }
 
-    bool calculateNodeTransform(const std::string& nodeName __attribute((unused)), float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const override;
+    //moves the whole object, a custom animation has one track
+    void calculateTransform(float time, Transformation& transformation) const;
 
     float getTicksPerSecond() const {
         return ticksPerSecond;
@@ -84,11 +84,5 @@ public:
 #endif
 
 };
-
-#ifdef CEREAL_SUPPORT
-#include <cereal/types/polymorphic.hpp>
-CEREAL_REGISTER_TYPE(AnimationCustom)
-CEREAL_REGISTER_POLYMORPHIC_RELATION(AnimationInterface, AnimationCustom)
-#endif
 
 #endif //LIMONENGINE_ANIMATIONCUSTOM_H

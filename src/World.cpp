@@ -558,7 +558,7 @@ void World::animateCustomAnimations() {
                 ticksPerSecond = TICK_PER_SECOND;
             }
             float animationTime = fmod(((gameTime - animationStatus->startTime) / 1000.0f) * ticksPerSecond, animationCustom->getDuration());
-            animationCustom->calculateTransform("", animationTime, *animationStatus->object->getTransformation());
+            animationCustom->calculateTransform(animationTime, *animationStatus->object->getTransformation());
 
             if(animationStatus->sound) {
                 animationStatus->sound->setWorldPosition(
@@ -568,7 +568,7 @@ void World::animateCustomAnimations() {
         } else {
             //animation finish case, set final transform and remove
             float animationTime = animationCustom->getDuration();
-            animationCustom->calculateTransform("", animationTime, *animationStatus->object->getTransformation());
+            animationCustom->calculateTransform(animationTime, *animationStatus->object->getTransformation());
 
             if(animationStatus->sound) {
                 animationStatus->sound->stop();
@@ -956,7 +956,7 @@ void World::removeActiveCustomAnimation(const AnimationCustom &animationToRemove
        animationStatusToRemove->sound->stop();
    }
 
-   animationToRemove.calculateTransform("", animationTime, *animationStatusToRemove->object->getTransformation());
+   animationToRemove.calculateTransform(animationTime, *animationStatusToRemove->object->getTransformation());
 
    finishCustomAnimation(animationStatusToRemove);
 

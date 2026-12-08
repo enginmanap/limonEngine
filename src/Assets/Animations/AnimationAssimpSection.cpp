@@ -10,8 +10,3 @@ AnimationAssimpSection::AnimationAssimpSection(std::shared_ptr<AnimationInterfac
     this->startTime = startTime;
     this->endTime = endTime;
 }
-
-bool AnimationAssimpSection::calculateNodeTransform(const std::string& nodeName, float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const {
-    time = startTime + time;
-    return baseAnimation->calculateNodeTransform(nodeName, time, translate, scale, orientation);
-}

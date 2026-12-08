@@ -7,45 +7,45 @@
 
 
 #include <assimp/anim.h>
-#include <glm/glm.hpp>
 #include <vector>
-#include <unordered_map>
-#include <tinyxml2.h>
-#include <memory>
 #ifdef CEREAL_SUPPORT
-#include <cereal/types/unordered_map.hpp>
 #include <cereal/access.hpp>
 #endif
 
 #include "AnimationInterface.h"
-#include "AnimationNode.h"
+#include "AnimationKeys.h"
 
 class AnimationAssimp : public AnimationInterface {
     float ticksPerSecond;
     float duration;
-    //This map keeps the animations for node(bone)
-    std::unordered_map<std::string, std::shared_ptr<AnimationNode>> nodes;
+    AnimationKeys keys;
 #ifdef CEREAL_SUPPORT
     friend class cereal::access;
 #endif
 
     AnimationAssimp(){}
 public:
-    AnimationAssimp(aiAnimation *assimpAnimation);
+    explicit AnimationAssimp(aiAnimation *assimpAnimation);
 
-    bool calculateNodeTransform(const std::string& nodeName, float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const override;
-
-    float getTicksPerSecond() const {
+    float getTicksPerSecond() const override {
         return ticksPerSecond;
     }
 
-    float getDuration() const {
+    float getDuration() const override {
         return duration;
+    }
+
+    const AnimationKeys &getKeys(float &timeOffset [[gnu::unused]]) const override {
+        return keys;
+    }
+
+    void bindToSkeleton(const std::vector<BoneNode> &skeleton) override {
+        keys.bindToSkeleton(skeleton);
     }
 #ifdef CEREAL_SUPPORT
     template<class Archive>
     void serialize( Archive & ar ) {
-        ar(ticksPerSecond, duration, nodes);
+        ar(ticksPerSecond, duration, keys);
     }
 #endif
 };

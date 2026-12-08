@@ -6,7 +6,7 @@
 #define LIMONENGINE_ANIMATIONLOADER_H
 
 
-#include "AnimationAssimp.h"
+#include "AnimationNode.h"
 
 class AnimationCustom;
 

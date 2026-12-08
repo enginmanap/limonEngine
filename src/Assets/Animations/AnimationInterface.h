@@ -6,35 +6,28 @@
 #define LIMONENGINE_ANIMATIONINTERFACE_H
 
 
-#include "../../Transformation.h"
-#include <glm/glm.hpp>
+#include <vector>
+#include "../BoneNode.h"
+#include "AnimationKeys.h"
 #ifdef CEREAL_SUPPORT
 #include <cereal/archives/binary.hpp>
 #include <cereal/archives/xml.hpp>
 #endif
 
+//what a ModelAsset plays on its skeleton. Object animations (AnimationCustom) are not these
 class AnimationInterface {
 public:
-    //false when the node has no channel in this animation, the outputs are left untouched then
-    virtual bool calculateNodeTransform(const std::string& nodeName, float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const = 0;
-
-    //writes into an existing Transformation, like an animated object's. Per bone code calls calculateNodeTransform, a temporary Transformation per bone costs a heap allocation
-    bool calculateTransform(const std::string& nodeName, float time, Transformation& transformation) const {
-        glm::vec3 translate;
-        glm::vec3 scale;
-        glm::quat orientation;
-        if (!calculateNodeTransform(nodeName, time, translate, scale, orientation)) {
-            return false;
-        }
-        transformation.setTransformations(translate, scale, orientation);
-        return true;
-    }
-
     virtual float getTicksPerSecond() const = 0;
 
     virtual float getDuration() const = 0;
 
-    virtual ~AnimationInterface(){}
+    //the keys this animation plays, timeOffset gets where its time 0 is in them. A section is a time range of its base
+    virtual const AnimationKeys &getKeys(float &timeOffset) const = 0;
+
+    //once at load, on the loader thread before the asset is handed out. Nothing changes an animation after that
+    virtual void bindToSkeleton(const std::vector<BoneNode> &skeleton) = 0;
+
+    virtual ~AnimationInterface() = default;
 
     AnimationInterface() = default;
     AnimationInterface(const AnimationInterface&) = default;

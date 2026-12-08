@@ -172,7 +172,8 @@ void ModelAsset::loadCPUPart() {
     //std::cout << "Model asset: " << name << "Assimp bounding box is " << GLMUtils::vectorToString(boundingBoxMin) << ", " <<  GLMUtils::vectorToString(boundingBoxMax) << std::endl;
     //Implicit call to import.FreeScene(), and removal of scene.
 
-    this->deserializeCustomizations();
+    bindAnimationsToSkeleton();
+    this->deserializeCustomizations();//sections need no binding, their base is bound
 
     buildPhysicsMeshes();
 }
@@ -359,6 +360,7 @@ void ModelAsset::loadConvertedCPUPart() {
     //the same path a source asset takes. The steps arrived with the file, so there is nothing to measure and
     //every mesh keeps the ranges it was deserialized with
     buildLodLevels(LodLadder::BuildMode::NORMAL);
+    bindAnimationsToSkeleton();
 #else
     std::cerr << "Limon compiled without limonmodel support, " << name << " can't be loaded. Compile should define \"CEREAL_SUPPORT\". Exiting..." << std::endl;
     exit(-1);
@@ -739,6 +741,23 @@ void ModelAsset::createMeshes(const aiScene *scene, const aiNode *node, glm::mat
     }
 }
 
+void ModelAsset::bindAnimationsToSkeleton() {
+    for (const std::pair<const std::string, std::shared_ptr<AnimationInterface>> &animation : animations) {
+        animation.second->bindToSkeleton(skeleton);
+    }
+}
+
+//every pose goes through here, keys that missed their binding would otherwise play the bind pose without a word
+const AnimationKeys &ModelAsset::getBoundKeys(const AnimationInterface &animation, float &timeOffset) const {
+    const AnimationKeys &keys = animation.getKeys(timeOffset);
+    if (keys.getBoundBoneCount() != skeleton.size()) {
+        std::cerr << "An animation of " << name << " is bound to " << keys.getBoundBoneCount() << " bones, its skeleton has "
+                  << skeleton.size() << ". Exiting." << std::endl;
+        std::exit(-1);
+    }
+    return keys;
+}
+
 void ModelAsset::appendSkeletonNodes(const aiNode *node, int32_t parentIndex, const std::set<const aiNode *> *keptNodes) {
     const uint32_t boneID = static_cast<uint32_t>(skeleton.size());
     skeleton.emplace_back();
@@ -977,13 +996,16 @@ static glm::mat4 composeNodeTransform(const glm::vec3 &translate, const glm::vec
 static thread_local std::vector<glm::mat4> skeletonFrames;
 
 void ModelAsset::traverseAndSetTransform(const AnimationInterface &animation, float timeInTicks, std::vector<glm::mat4> &transforms) const {
+    float timeOffset = 0.0f;
+    const AnimationKeys &keys = getBoundKeys(animation, timeOffset);
+    const AnimationKeys::KeyInterval interval = keys.findInterval(timeInTicks + timeOffset);
     skeletonFrames.resize(skeleton.size());
     for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
         const BoneNode &boneNode = skeleton[boneID];
         glm::mat4 localTransform = boneNode.transformation;//children are posed even if the parent has no channel
         glm::vec3 translate, scale;
         glm::quat orientation;
-        if (animation.calculateNodeTransform(boneNode.name, timeInTicks, translate, scale, orientation)) {
+        if (keys.sample(interval, boneID, translate, scale, orientation)) {
             localTransform = composeNodeTransform(translate, scale, glm::normalize(orientation));
         }
         skeletonFrames[boneID] = boneNode.parentIndex < 0 ? localTransform : skeletonFrames[boneNode.parentIndex] * localTransform;
@@ -994,13 +1016,19 @@ void ModelAsset::traverseAndSetTransform(const AnimationInterface &animation, fl
 void ModelAsset::traverseAndSetTransformBlended(const AnimationInterface &animationOld, float timeInTicksOld,
                                                 const AnimationInterface &animationNew, float timeInTicksNew,
                                                 float blendFactor, std::vector<glm::mat4> &transforms) const {
+    float timeOffsetOld = 0.0f;
+    float timeOffsetNew = 0.0f;
+    const AnimationKeys &keysOld = getBoundKeys(animationOld, timeOffsetOld);
+    const AnimationKeys &keysNew = getBoundKeys(animationNew, timeOffsetNew);
+    const AnimationKeys::KeyInterval intervalOld = keysOld.findInterval(timeInTicksOld + timeOffsetOld);
+    const AnimationKeys::KeyInterval intervalNew = keysNew.findInterval(timeInTicksNew + timeOffsetNew);
     skeletonFrames.resize(skeleton.size());
     for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
         const BoneNode &boneNode = skeleton[boneID];
         glm::vec3 translateOld, scaleOld, translateNew, scaleNew;
         glm::quat orientationOld, orientationNew;
-        bool hasOld = animationOld.calculateNodeTransform(boneNode.name, timeInTicksOld, translateOld, scaleOld, orientationOld);
-        bool hasNew = animationNew.calculateNodeTransform(boneNode.name, timeInTicksNew, translateNew, scaleNew, orientationNew);
+        bool hasOld = keysOld.sample(intervalOld, boneID, translateOld, scaleOld, orientationOld);
+        bool hasNew = keysNew.sample(intervalNew, boneID, translateNew, scaleNew, orientationNew);
         glm::mat4 localTransform;
         if (!hasOld && !hasNew) {
             localTransform = boneNode.transformation;
@@ -1057,13 +1085,16 @@ void ModelAsset::setBindPose(std::vector<glm::mat4> &transforms) const {
 
 void ModelAsset::traverseAndSetJointTransform(const AnimationInterface &animation, float timeInTicks,
                                               std::vector<glm::mat4> &outJointTransforms) const {
+    float timeOffset = 0.0f;
+    const AnimationKeys &keys = getBoundKeys(animation, timeOffset);
+    const AnimationKeys::KeyInterval interval = keys.findInterval(timeInTicks + timeOffset);
     skeletonFrames.resize(skeleton.size());
     for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
         const BoneNode &boneNode = skeleton[boneID];
         glm::mat4 localTransform = boneNode.transformation;
         glm::vec3 translate, scale;
         glm::quat orientation;
-        if (animation.calculateNodeTransform(boneNode.name, timeInTicks, translate, scale, orientation)) {
+        if (keys.sample(interval, boneID, translate, scale, orientation)) {
             localTransform = composeNodeTransform(translate, scale, glm::normalize(orientation));
         }
         skeletonFrames[boneID] = boneNode.parentIndex < 0 ? localTransform : skeletonFrames[boneNode.parentIndex] * localTransform;

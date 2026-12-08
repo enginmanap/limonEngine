@@ -252,7 +252,7 @@ uint32_t WorldAPIAccessor::addAnimationToObjectWithSound(uint32_t modelID, uint3
         } else {
             const AnimationCustom* oldAnimation = &world->loadedAnimations[world->activeAnimations[as->object]->animationIndex];
             float duration = oldAnimation->getDuration();
-            oldAnimation->calculateTransform("", duration, *as->object->getTransformation());
+            oldAnimation->calculateTransform(duration, *as->object->getTransformation());
             //puts the object back on its real parent, so the copy below keeps that link
             world->finishCustomAnimation(world->activeAnimations[as->object]);
             as->originalTransformation = *as->object->getTransformation();

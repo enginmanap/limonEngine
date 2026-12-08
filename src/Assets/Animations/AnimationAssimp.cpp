@@ -3,33 +3,17 @@
 //
 
 #include <glm/gtc/quaternion.hpp>
-#include <glm/gtc/matrix_transform.hpp>
-#include <iostream>
 #include "AnimationAssimp.h"
 #include "AnimationNode.h"
-
-
-
-//FIXME there must be a better way then is found.
-//FIXME requiring node name should not be a thing
-bool AnimationAssimp::calculateNodeTransform(const std::string& nodeName, float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const {
-    std::unordered_map<std::string, std::shared_ptr<AnimationNode>>::const_iterator nodeIterator = nodes.find(nodeName);
-    if (nodeIterator == nodes.end()) { //if the bone has no animation, it can happen
-        return false;
-    }
-    const AnimationNode& nodeAnimation = *nodeIterator->second;
-    translate = nodeAnimation.getPositionVector(time);
-    scale = nodeAnimation.getScalingVector(time);
-    orientation = nodeAnimation.getRotationQuat(time);
-    return true;
-}
 
 AnimationAssimp::AnimationAssimp(aiAnimation *assimpAnimation) {
     duration = assimpAnimation->mDuration;
     ticksPerSecond = assimpAnimation->mTicksPerSecond;
-    //create and attach AnimationNodes
+    //read each channel as its own curve first, the shared key times need all of them
+    std::vector<AnimationNode> channels(assimpAnimation->mNumChannels);
+    std::vector<std::string> channelNames;
     for (unsigned int j = 0; j < assimpAnimation->mNumChannels; ++j) {
-        std::shared_ptr<AnimationNode> node = std::make_shared<AnimationNode>();
+        AnimationNode *node = &channels[j];
         for (unsigned int k = 0; k < assimpAnimation->mChannels[j]->mNumPositionKeys; ++k) {
             node->translates.push_back(glm::vec3(
                     assimpAnimation->mChannels[j]->mPositionKeys[k].mValue.x,
@@ -54,8 +38,7 @@ AnimationAssimp::AnimationAssimp(aiAnimation *assimpAnimation) {
                     assimpAnimation->mChannels[j]->mRotationKeys[k].mValue.z));
             node->rotationTimes.push_back(assimpAnimation->mChannels[j]->mRotationKeys[k].mTime);
         }
-        nodes[assimpAnimation->mChannels[j]->mNodeName.C_Str()] = node;
+        channelNames.push_back(assimpAnimation->mChannels[j]->mNodeName.C_Str());
     }
-
-    //validate
+    keys = AnimationKeys(channelNames, channels);
 }

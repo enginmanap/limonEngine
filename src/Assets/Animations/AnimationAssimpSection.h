@@ -29,15 +29,21 @@ public:
     AnimationAssimpSection(AnimationAssimpSection&&) noexcept = default;
     AnimationAssimpSection& operator=(AnimationAssimpSection&&) noexcept = default;
 
-    bool calculateNodeTransform(const std::string& nodeName, float time, glm::vec3& translate, glm::vec3& scale, glm::quat& orientation) const override;
-
-    float getTicksPerSecond() const {
+    float getTicksPerSecond() const override {
         return baseAnimation->getTicksPerSecond();
     }
 
-    float getDuration() const {
+    float getDuration() const override {
         return endTime - startTime;
     }
+
+    const AnimationKeys &getKeys(float &timeOffset) const override {
+        timeOffset += startTime;
+        return baseAnimation->getKeys(timeOffset);
+    }
+
+    //the base is in the same ModelAsset animations map, it binds itself
+    void bindToSkeleton(const std::vector<BoneNode> &skeleton [[gnu::unused]]) override {}
 #ifdef CEREAL_SUPPORT
     template<class Archive>
     void serialize( Archive & ar ) {
