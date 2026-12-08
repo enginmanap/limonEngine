@@ -17,7 +17,7 @@
 #include <limits>
 #include "snapdragon-oc/Source/app/FuzzyCulling/API/SDOCAPI.h"
 
-MeshAsset::MeshAsset(const aiMesh *currentMesh, std::string name, std::shared_ptr<const BoneNode> meshSkeleton,
+MeshAsset::MeshAsset(const aiMesh *currentMesh, std::string name, const std::vector<BoneNode> &skeleton,
                      const glm::mat4 &parentTransform, const bool isPartOfAnimated, bool reverseWinding)
         : name(name), parentTransform(parentTransform), isPartOfAnimated(isPartOfAnimated), reverseWinding(reverseWinding) {
     if (!currentMesh->HasPositions()) {
@@ -42,16 +42,18 @@ MeshAsset::MeshAsset(const aiMesh *currentMesh, std::string name, std::shared_pt
         this->minAABB = glm::min(this->minAABB, transformedCorner);
         this->maxAABB = glm::max(this->maxAABB, transformedCorner);
     }
+    //an unknown name gets bone 0, like the map it replaced did. Only filled for meshes with bones, a static map can have thousands of nodes
+    std::map<std::string, uint32_t> boneIdMap;
+    if (currentMesh->HasBones() || isPartOfAnimated) {
+        for (size_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+            boneIdMap[skeleton[boneID].name] = static_cast<uint32_t>(boneID);
+        }
+    }
     //loadBoneInformation
     if (currentMesh->HasBones()) {
         this->bones = true;
 
-        assert(meshSkeleton != nullptr);
-        this->skeleton = meshSkeleton;
-        //we will create a bone* vector so we can load the weight information to GPU. The same vector should be
-        //copied and filled with animation information on Model class
-        //an a name->bone* map, for animation.
-        fillBoneMap(this->skeleton);
+        assert(!skeleton.empty());
 
         boneIDs.resize(vertices.size());
         boneWeights.resize(vertices.size());
@@ -78,12 +80,7 @@ MeshAsset::MeshAsset(const aiMesh *currentMesh, std::string name, std::shared_pt
 
             this->bones = true;
 
-            assert(meshSkeleton != nullptr);
-            this->skeleton = meshSkeleton;
-            //we will create a bone* vector so we can load the weight information to GPU. The same vector should be
-            //copied and filled with animation information on Model class
-            //an a name->bone* map, for animation.
-            fillBoneMap(this->skeleton);
+            assert(!skeleton.empty());
 
             boneIDs.resize(vertices.size());
             boneWeights.resize(vertices.size());
@@ -440,15 +437,6 @@ bool MeshAsset::hasNonFiniteVertex() const {
     return false;
 }
 
-void MeshAsset::fillBoneMap(std::shared_ptr<const BoneNode> boneNode) {
-    if (boneNode == nullptr) {
-        return;
-    }
-    boneIdMap[boneNode->name] = boneNode->boneID;
-    for (unsigned int i = 0; i < boneNode->children.size(); ++i) {
-        fillBoneMap(boneNode->children[i]);
-    }
-}
 void MeshAsset::releaseRenderListId(AssetManager *assetManager) {
     if (renderListId == NO_RENDER_LIST_ID) {
         return;//never reached the GPU, the packer loads skip it

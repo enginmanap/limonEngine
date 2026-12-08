@@ -421,7 +421,7 @@ bool ModelToWorldConverter::channelMoves(const aiNodeAnim *channel, const aiNode
     return false;
 }
 
-//same order ModelAsset::loadNodeTree hands out boneIDs, so a position here is the boneID the group asset will have
+//same order ModelAsset::appendSkeletonNodes hands out boneIDs, so a position here is the boneID the group asset will have
 void ModelToWorldConverter::orderTreeNodes(const aiNode *node, const std::set<const aiNode *> &treeNodes,
                                            std::vector<const aiNode *> &orderedNodes) const {
     orderedNodes.push_back(node);
@@ -957,7 +957,7 @@ bool ModelToWorldConverter::prepareAnimationGroup(const aiScene *scene, uint32_t
                   << " dropped, a weighted bone gets rig index " << highestSkinningIndex << " but a rig holds " << NR_BONE << "." << std::endl;
         return false;
     }
-    //inside one rig a bone name means the last node of that name in rig order (MeshAsset::fillBoneMap overwrites), so
+    //inside one rig a bone name means the last node of that name in rig order (the MeshAsset constructor's name map overwrites), so
     //a shared name is only fatal when the skinning node isn't that last one
     std::map<std::string, const aiNode *> lastNodeByName;
     for (const aiNode *orderedNode : group.orderedNodes) {

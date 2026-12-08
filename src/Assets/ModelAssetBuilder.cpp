@@ -24,13 +24,12 @@ std::unique_ptr<ModelAsset> ModelAssetBuilder::buildPiece(AssetManager *assetMan
     asset->reverseWinding = mirrorX;
     asset->hasAnimation = false;
     if (skeletonRoot != nullptr) {
-        asset->rootNode = asset->loadNodeTree(skeletonRoot, &skeletonNodes);//MeshAsset looks its bones up by name in here
-        asset->rootNode->transformation = skeletonPlacement * asset->rootNode->transformation;
+        asset->appendSkeletonNodes(skeletonRoot, -1, &skeletonNodes);//MeshAsset looks its bones up by name in here
+        asset->skeleton[0].transformation = skeletonPlacement * asset->skeleton[0].transformation;
     } else {
-        asset->rootNode = std::make_shared<BoneNode>();
-        asset->rootNode->name = meshName;
-        asset->rootNode->boneID = asset->boneIDCounter++;
-        asset->rootNode->transformation = glm::mat4(1.0f);
+        asset->skeleton.emplace_back();
+        asset->skeleton[0].name = meshName;
+        asset->skeleton[0].subtreeEnd = 1;
     }
 
     //no node transform on purpose, every node using these meshes places them through its own object transform
@@ -39,7 +38,7 @@ std::unique_ptr<ModelAsset> ModelAssetBuilder::buildPiece(AssetManager *assetMan
     for (uint32_t meshIndex : meshIndices) {
         const aiMesh *sourceMesh = scene->mMeshes[meshIndex];
         std::shared_ptr<Material> meshMaterial = asset->loadMaterials(scene, sourceMesh->mMaterialIndex);
-        std::shared_ptr<MeshAsset> mesh = std::make_shared<MeshAsset>(sourceMesh, meshName, asset->rootNode, mirrorTransform, false, asset->reverseWinding);
+        std::shared_ptr<MeshAsset> mesh = std::make_shared<MeshAsset>(sourceMesh, meshName, asset->skeleton, mirrorTransform, false, asset->reverseWinding);
         asset->meshMaterialMap[mesh] = meshMaterial;
         if ((*mesh->getTriangleCount()) == 0) {
             std::cerr << "Mesh " << meshIndex << " of " << sourcePath << " has no triangles, piece " << piecePath << " can't be built." << std::endl;
@@ -61,7 +60,7 @@ std::unique_ptr<ModelAsset> ModelAssetBuilder::buildPiece(AssetManager *assetMan
     if (skeletonRoot != nullptr) {
         //the piece's own space is the mesh frame, a mirrored piece's vertices are mirrored before the offsets see them
         std::map<std::string, glm::mat4> restGlobals;
-        collectRestGlobals(asset->rootNode, glm::mat4(1.0f), restGlobals);
+        collectRestGlobals(asset->skeleton, restGlobals);
         for (uint32_t meshIndex : meshIndices) {
             const aiMesh *sourceMesh = scene->mMeshes[meshIndex];
             if (sourceMesh->mNumBones != 0) {
@@ -89,8 +88,8 @@ std::unique_ptr<ModelAsset> ModelAssetBuilder::buildAnimationGroup(AssetManager 
     //the root's rest transform is the object's, so the tree starts at identity and the gizmo sits on the model
     glm::mat4 rootRest = GLMConverter::AssimpToGLM(groupRoot->mTransformation);
     glm::mat4 belowRootRest = glm::inverse(rootRest);
-    asset->rootNode = asset->loadNodeTree(groupRoot, &groupNodes);
-    asset->rootNode->transformation = glm::mat4(1.0f);
+    asset->appendSkeletonNodes(groupRoot, -1, &groupNodes);
+    asset->skeleton[0].transformation = glm::mat4(1.0f);
     asset->createMeshes(scene, groupRoot, belowRootRest, &groupMeshes);
     asset->missingTextureStandIns = nullptr;
     if (asset->meshes.empty()) {
@@ -98,7 +97,7 @@ std::unique_ptr<ModelAsset> ModelAssetBuilder::buildAnimationGroup(AssetManager 
         exit(-1);
     }
     std::map<std::string, glm::mat4> restGlobals;
-    collectRestGlobals(asset->rootNode, glm::mat4(1.0f), restGlobals);
+    collectRestGlobals(asset->skeleton, restGlobals);
     rebindGroupSkins(*asset, scene, groupRoot, belowRootRest, groupMeshes, restGlobals);
     asset->buildLodLevels(LodLadder::BuildMode::NORMAL);
 
@@ -126,12 +125,12 @@ std::vector<std::shared_ptr<Material>> ModelAssetBuilder::readSceneMaterials(Ass
     return materials;
 }
 
-void ModelAssetBuilder::collectRestGlobals(const std::shared_ptr<BoneNode> &boneNode, const glm::mat4 &parentTransform,
-                                           std::map<std::string, glm::mat4> &restGlobals) {
-    glm::mat4 nodeTransform = parentTransform * boneNode->transformation;
-    restGlobals[boneNode->name] = nodeTransform;
-    for (const std::shared_ptr<BoneNode> &child : boneNode->children) {
-        collectRestGlobals(child, nodeTransform, restGlobals);
+void ModelAssetBuilder::collectRestGlobals(const std::vector<BoneNode> &skeleton, std::map<std::string, glm::mat4> &restGlobals) {
+    std::vector<glm::mat4> nodeFrames(skeleton.size());
+    for (size_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+        const BoneNode &boneNode = skeleton[boneID];
+        nodeFrames[boneID] = boneNode.parentIndex < 0 ? boneNode.transformation : nodeFrames[boneNode.parentIndex] * boneNode.transformation;
+        restGlobals[boneNode.name] = nodeFrames[boneID];
     }
 }
 
@@ -191,11 +190,12 @@ void ModelAssetBuilder::rebindToRestPose(ModelAsset &asset, const aiMesh *mesh, 
         if (restGlobal == restGlobals.end()) {
             continue;
         }
-        ModelAsset::BoneInformation &boneInformation = asset.boneInformationMap[boneName];
-        boneInformation.offset = rigidMismatch ? glm::inverse(restGlobal->second) * meshFrame
-                                               : GLMConverter::AssimpToGLM(mesh->mBones[boneIndex]->mOffsetMatrix) * meshSpaceCorrection;
-        boneInformation.parentOffset = meshFrame;
-        boneInformation.globalMeshInverse = inverseMeshFrame;
+        int32_t boneID = asset.getBoneIDByName(boneName);//found, restGlobals comes from the skeleton
+        BoneNode &boneNode = asset.skeleton[boneID];
+        boneNode.skinned = true;
+        boneNode.offset = rigidMismatch ? glm::inverse(restGlobal->second) * meshFrame
+                                        : GLMConverter::AssimpToGLM(mesh->mBones[boneIndex]->mOffsetMatrix) * meshSpaceCorrection;
+        boneNode.parentOffset = meshFrame;
     }
 }
 

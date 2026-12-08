@@ -42,9 +42,7 @@ std::string ModelAsset::stripFlipSuffix(const std::string &path, bool &outFlipX,
 
 ModelAsset::ModelAsset(AssetManager *assetManager, uint32_t assetID, const std::vector<std::string> &fileList)
         : Asset(assetManager, assetID,
-                fileList),
-          boneIDCounter(0),
-          boneIDCounterPerMesh(0) {
+                fileList) {
     if (fileList.empty()) {
         std::cerr << "Model load failed because file name vector is empty." << std::endl;
         exit(-1);
@@ -58,9 +56,7 @@ ModelAsset::ModelAsset(AssetManager *assetManager, uint32_t assetID, const std::
 }
 
 ModelAsset::ModelAsset(AssetManager *assetManager, const std::string &path)
-        : Asset(assetManager, 0, {path}),
-          boneIDCounter(0),
-          boneIDCounterPerMesh(0) {
+        : Asset(assetManager, 0, {path}) {
     name = path;
 }
 
@@ -144,7 +140,8 @@ void ModelAsset::loadCPUPart() {
         //std::cout << "Model "<< this->name << " has " << scene->mNumMeshes << " mesh(es)." << std::endl;
     }
 
-    this->rootNode = loadNodeTree(scene->mRootNode);
+    this->skeleton.clear();
+    appendSkeletonNodes(scene->mRootNode, -1);
 
     glm::mat4 initialTransform(1.0f);
     if (flipX || flipY || flipZ) {
@@ -466,16 +463,13 @@ void ModelAsset::bakeAllOccluderLods() {
 void ModelAsset::loadGPUPart() {
     // serialize should save these
     // assetID
-    // boneIDCounter
-    // boneIDCounterPerMesh
     // name
     // textures -> get from assetmanager
     // hasAnimation
-    // rootNode
+    // skeleton
     // boundingBoxMax
     // boundingBoxMin
     // centerOffset
-    // boneInformationMap
     // simplifiedMeshes
     // meshes
     // animations
@@ -690,15 +684,22 @@ void ModelAsset::createMeshes(const aiScene *scene, const aiNode *node, glm::mat
         aiMesh *currentMesh;
         currentMesh = scene->mMeshes[node->mMeshes[i]];
         for (unsigned int j = 0; j < currentMesh->mNumBones; ++j) {
-            boneInformationMap[currentMesh->mBones[j]->mName.C_Str()].globalMeshInverse = glm::inverse(parentTransform);
-            boneInformationMap[currentMesh->mBones[j]->mName.C_Str()].offset = GLMConverter::AssimpToGLM(currentMesh->mBones[j]->mOffsetMatrix);
-            boneInformationMap[currentMesh->mBones[j]->mName.C_Str()].parentOffset = parentTransform;
+            int32_t boneID = getBoneIDByName(currentMesh->mBones[j]->mName.C_Str());
+            if (boneID < 0) {
+                continue;//a bone with no node is never posed
+            }
+            skeleton[boneID].skinned = true;
+            skeleton[boneID].offset = GLMConverter::AssimpToGLM(currentMesh->mBones[j]->mOffsetMatrix);
+            skeleton[boneID].parentOffset = parentTransform;
         }
         if(currentMesh->mNumBones == 0 && hasAnimation) {
             //If animated, but a mesh without any bone exits, we should process that mesh specially
-            boneInformationMap[node->mName.C_Str()].offset = glm::mat4(1.0f);
-            boneInformationMap[node->mName.C_Str()].parentOffset = glm::mat4(1.0f);
-            boneInformationMap[node->mName.C_Str()].globalMeshInverse = glm::mat4(1.0f);
+            int32_t boneID = getBoneIDByName(node->mName.C_Str());
+            if (boneID >= 0) {
+                skeleton[boneID].skinned = true;
+                skeleton[boneID].offset = glm::mat4(1.0f);
+                skeleton[boneID].parentOffset = glm::mat4(1.0f);
+            }
         }
 
         std::shared_ptr<Material> meshMaterial = loadMaterials(scene, currentMesh->mMaterialIndex);
@@ -706,7 +707,7 @@ void ModelAsset::createMeshes(const aiScene *scene, const aiNode *node, glm::mat
             return;
         }
         std::shared_ptr<MeshAsset> mesh;
-        mesh = std::make_shared<MeshAsset>(currentMesh, node->mName.C_Str(), rootNode,
+        mesh = std::make_shared<MeshAsset>(currentMesh, node->mName.C_Str(), skeleton,
                                            parentTransform, hasAnimation, reverseWinding);
         if (mesh->hasNonFiniteVertex()) {
             AssetManager::failLoad("Model " + name + " mesh " + mesh->getName() + " has a vertex position that is not a finite number.");
@@ -738,32 +739,19 @@ void ModelAsset::createMeshes(const aiScene *scene, const aiNode *node, glm::mat
     }
 }
 
-std::shared_ptr<BoneNode> ModelAsset::loadNodeTree(const aiNode *node, const std::set<const aiNode *> *keptNodes) {
-    auto currentNode = std::make_shared<BoneNode>();
-    currentNode->name = node->mName.C_Str();
-    currentNode->boneID = boneIDCounter++;
-    currentNode->transformation = GLMConverter::AssimpToGLM(node->mTransformation);
+void ModelAsset::appendSkeletonNodes(const aiNode *node, int32_t parentIndex, const std::set<const aiNode *> *keptNodes) {
+    const uint32_t boneID = static_cast<uint32_t>(skeleton.size());
+    skeleton.emplace_back();
+    skeleton[boneID].name = node->mName.C_Str();
+    skeleton[boneID].transformation = GLMConverter::AssimpToGLM(node->mTransformation);
+    skeleton[boneID].parentIndex = parentIndex;
     for (unsigned int i = 0; i < node->mNumChildren; ++i) {
         if (keptNodes != nullptr && keptNodes->count(node->mChildren[i]) == 0) {
             continue;
         }
-        currentNode->children.push_back(loadNodeTree(node->mChildren[i], keptNodes));
+        appendSkeletonNodes(node->mChildren[i], static_cast<int32_t>(boneID), keptNodes);
     }
-    return currentNode;
-}
-
-bool ModelAsset::findNode(const std::string &nodeName, std::shared_ptr<BoneNode>& foundNode, std::shared_ptr<BoneNode> searchRoot) const {
-    if (nodeName == searchRoot->name) {
-        foundNode = searchRoot;
-        return true;
-    } else {
-        for (unsigned int i = 0; i < searchRoot->children.size(); ++i) {
-            if (findNode(nodeName, foundNode, searchRoot->children[i])) {
-                return true;
-            }
-        }
-    }
-    return false;
+    skeleton[boneID].subtreeEnd = static_cast<uint32_t>(skeleton.size());//not a reference above, the children grow the vector
 }
 
 /**
@@ -792,15 +780,7 @@ bool ModelAsset::getTransformBlended(std::string animationNameOld, float timeOld
     if((animationNameOld.empty() || animationNameOld == "") &&
       (animationNameNew.empty() || animationNameNew == "")) {
         //if no animation name is provided, we return bind pose by default
-        for(std::unordered_map<std::string, BoneInformation>::const_iterator it = boneInformationMap.begin(); it != boneInformationMap.end(); it++){
-            std::shared_ptr<BoneNode> node;
-            std::string name = it->first;
-            if(findNode(name, node, rootNode)) {
-                transformMatrix[node->boneID] = boneInformationMap.at(node->name).parentOffset;
-                //parent above means parent transform of the mesh node, not the parent of bone.
-            }
-        }
-        traverseAndSetUnskinnedBindPoseTransform(rootNode, glm::mat4(1.0f), transformMatrix);
+        setBindPose(transformMatrix);
         //std::cout << "bind pose returned. for animation name [" << animationNameOld << "]"<< std::endl;
         return true;
     }
@@ -869,17 +849,15 @@ bool ModelAsset::getTransformBlended(std::string animationNameOld, float timeOld
 
     //at this point, it is possible one of the animations doesn't exists, if both didn't we would have returned bind pose.
     //if one of them is not found, return single animation, and log the issue
-    glm::mat4 parentTransform(1.0f);
-
     if(currentAnimationOld == nullptr) {
         std::cerr << "Animation blend fail, old animation "<< animationNameOld <<" not found" << std::endl;
-        traverseAndSetTransform(rootNode, parentTransform, currentAnimationNew, animationTimeNew, transformMatrix);
+        traverseAndSetTransform(*currentAnimationNew, animationTimeNew, transformMatrix);
     } else if(currentAnimationNew == nullptr) {
         std::cerr << "Animation blend fail, new animation "<< animationNameNew <<" not found" << std::endl;
-        traverseAndSetTransform(rootNode, parentTransform, currentAnimationOld, animationTimeOld, transformMatrix);
+        traverseAndSetTransform(*currentAnimationOld, animationTimeOld, transformMatrix);
     } else {
-        traverseAndSetTransformBlended(rootNode, parentTransform, currentAnimationOld, animationTimeOld,
-                                       currentAnimationNew, animationTimeNew, blendFactor, transformMatrix);
+        traverseAndSetTransformBlended(*currentAnimationOld, animationTimeOld,
+                                       *currentAnimationNew, animationTimeNew, blendFactor, transformMatrix);
     }
     return isFinishedOld && isFinishedNew;
 }
@@ -904,17 +882,7 @@ bool ModelAsset::getTransform(float time, bool looped, std::string animationName
     */
     if(animationName.empty() || animationName == "") {
         //this means return to bind pose
-        //FIXME calculating bind pose for each frame is wrong, but I am assuming this part will be removed, and idle pose
-        //will be used instead. If bind pose requirement arises, it should set once, and reused.
-        for(std::unordered_map<std::string, BoneInformation>::const_iterator it = boneInformationMap.begin(); it != boneInformationMap.end(); it++){
-            std::shared_ptr<BoneNode> node;
-            std::string name = it->first;
-            if(findNode(name, node, rootNode)) {
-                transformMatrix[node->boneID] = boneInformationMap.at(node->name).parentOffset;
-                //parent above means parent transform of the mesh node, not the parent of bone.
-            }
-        }
-        traverseAndSetUnskinnedBindPoseTransform(rootNode, glm::mat4(1.0f), transformMatrix);
+        setBindPose(transformMatrix);
         //std::cout << "bind pose returned. for animation name [" << animationName << "]"<< std::endl;
         return true;
     }
@@ -948,8 +916,7 @@ bool ModelAsset::getTransform(float time, bool looped, std::string animationName
         }
     }
 
-    glm::mat4 parentTransform(1.0f);
-    traverseAndSetTransform(rootNode, parentTransform, currentAnimation, animationTime, transformMatrix);
+    traverseAndSetTransform(*currentAnimation, animationTime, transformMatrix);
     return result;
 }
 
@@ -970,8 +937,7 @@ bool ModelAsset::isAnimationFinished(const std::string &animationName, float tim
 
 void ModelAsset::getJointTransforms(float time, bool looped, const std::string &animationName, std::vector<glm::mat4> &outJointTransforms) const {
     if (animationName.empty()) {
-        glm::mat4 parentTransform(1.0f);
-        traverseAndSetBindPoseJointTransform(rootNode, parentTransform, outJointTransforms);
+        traverseAndSetBindPoseJointTransform(outJointTransforms);
         return;
     }
 
@@ -994,138 +960,127 @@ void ModelAsset::getJointTransforms(float time, bool looped, const std::string &
         animationTime = currentAnimation->getDuration();
     }
 
-    glm::mat4 parentTransform(1.0f);
-    traverseAndSetJointTransform(rootNode, parentTransform, currentAnimation, animationTime, outJointTransforms);
+    traverseAndSetJointTransform(*currentAnimation, animationTime, outJointTransforms);
 }
 
-void ModelAsset::traverseAndSetTransformBlended(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                                std::shared_ptr<const AnimationInterface> animationOld,
-                                                float timeInTicksOld,
-                                                std::shared_ptr<const AnimationInterface> animationNew,
-                                                float timeInTicksNew,
-                                                float blendFactor,
-                                                std::vector<glm::mat4> &transforms) const {
+//same as translate * mat4_cast * scale, without the two full matrix products
+static glm::mat4 composeNodeTransform(const glm::vec3 &translate, const glm::vec3 &scale, const glm::quat &normalizedOrientation) {
+    glm::mat4 nodeTransform = glm::mat4_cast(normalizedOrientation);
+    nodeTransform[0] *= scale.x;
+    nodeTransform[1] *= scale.y;
+    nodeTransform[2] *= scale.z;
+    nodeTransform[3] = glm::vec4(translate, 1.0f);
+    return nodeTransform;
+}
 
-    glm::mat4 nodeTransform;
-    Transformation tf1, tf2;
-    bool status = animationOld->calculateTransform(boneNode->name, timeInTicksOld, tf1);
-    bool status2 = animationNew->calculateTransform(boneNode->name, timeInTicksNew, tf2);
+//every node's frame in model space while a pose is built, only one pose is built at a time per thread
+static thread_local std::vector<glm::mat4> skeletonFrames;
 
-    if(!status && !status2) {
-        nodeTransform = boneNode->transformation;//if both failed
-    } else if(!status) {
-        nodeTransform = tf2.getWorldTransform();//if only first failed(only by else)
-    } else if(!status2) {
-        nodeTransform = tf1.getWorldTransform();//if only second failed(only by else)
-    } else {//if both succeed
-        //now blend tf1 and tf2
-        Transformation blended;
-
-        glm::vec3 scaleDelta = tf2.getScale() - tf1.getScale();
-        blended.setScale(tf1.getScale() + blendFactor * scaleDelta);
-
-        glm::vec3 translateDelta = tf2.getTranslate() - tf1.getTranslate();
-        blended.setTransformations(tf1.getTranslate() + blendFactor * translateDelta,
-        glm::normalize(slerp(tf1.getOrientation(), tf2.getOrientation(), blendFactor)));
-
-        nodeTransform = blended.getWorldTransform();
-    }
-
-    nodeTransform = parentTransform * nodeTransform;
-
-    if(boneInformationMap.find(boneNode->name) != boneInformationMap.end()) {
-        transforms[boneNode->boneID] =
-                boneInformationMap.at(boneNode->name).globalMeshInverse * boneInformationMap.at(boneNode->name).parentOffset * nodeTransform * boneInformationMap.at(boneNode->name).offset;
-        //parent above means parent transform of the mesh node, not the parent of bone.
-    } else if (boneNode->boneID < transforms.size()) {
-        transforms[boneNode->boneID] = nodeTransform;//no vertex uses an unskinned slot, it holds the node frame so bone attachment works (zero otherwise, NaN on attach)
-    }
-
-    //Call children even if parent does not have animation attached.
-    for (unsigned int i = 0; i < boneNode->children.size(); ++i) {
-        traverseAndSetTransformBlended(boneNode->children[i], nodeTransform, animationOld, timeInTicksOld, animationNew,
-                timeInTicksNew, blendFactor, transforms);
+void ModelAsset::traverseAndSetTransform(const AnimationInterface &animation, float timeInTicks, std::vector<glm::mat4> &transforms) const {
+    skeletonFrames.resize(skeleton.size());
+    for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+        const BoneNode &boneNode = skeleton[boneID];
+        glm::mat4 localTransform = boneNode.transformation;//children are posed even if the parent has no channel
+        glm::vec3 translate, scale;
+        glm::quat orientation;
+        if (animation.calculateNodeTransform(boneNode.name, timeInTicks, translate, scale, orientation)) {
+            localTransform = composeNodeTransform(translate, scale, glm::normalize(orientation));
+        }
+        skeletonFrames[boneID] = boneNode.parentIndex < 0 ? localTransform : skeletonFrames[boneNode.parentIndex] * localTransform;
+        writeBoneSlot(boneID, skeletonFrames[boneID], transforms);
     }
 }
 
-void ModelAsset::traverseAndSetTransform( std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                          std::shared_ptr<const AnimationInterface> animation,
-                                    float timeInTicks,
-                                    std::vector<glm::mat4> &transforms) const {
-
-    glm::mat4 nodeTransform;
-    Transformation tf;
-    bool status = animation->calculateTransform(boneNode->name, timeInTicks, tf);
-    nodeTransform = tf.getWorldTransform();
-
-    if(!status) {
-        nodeTransform = boneNode->transformation;
-    }
-
-    nodeTransform = parentTransform * nodeTransform;
-
-    if(boneInformationMap.find(boneNode->name) != boneInformationMap.end()) {
-        transforms[boneNode->boneID] =
-                boneInformationMap.at(boneNode->name).globalMeshInverse * boneInformationMap.at(boneNode->name).parentOffset * nodeTransform * boneInformationMap.at(boneNode->name).offset;
-        //parent above means parent transform of the mesh node, not the parent of bone.
-    } else if (boneNode->boneID < transforms.size()) {
-        transforms[boneNode->boneID] = nodeTransform;//no vertex uses an unskinned slot, it holds the node frame so bone attachment works (zero otherwise, NaN on attach)
-    }
-
-    //Call children even if parent does not have animation attached.
-    for (unsigned int i = 0; i < boneNode->children.size(); ++i) {
-        traverseAndSetTransform(boneNode->children[i], nodeTransform, animation, timeInTicks, transforms);
+void ModelAsset::traverseAndSetTransformBlended(const AnimationInterface &animationOld, float timeInTicksOld,
+                                                const AnimationInterface &animationNew, float timeInTicksNew,
+                                                float blendFactor, std::vector<glm::mat4> &transforms) const {
+    skeletonFrames.resize(skeleton.size());
+    for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+        const BoneNode &boneNode = skeleton[boneID];
+        glm::vec3 translateOld, scaleOld, translateNew, scaleNew;
+        glm::quat orientationOld, orientationNew;
+        bool hasOld = animationOld.calculateNodeTransform(boneNode.name, timeInTicksOld, translateOld, scaleOld, orientationOld);
+        bool hasNew = animationNew.calculateNodeTransform(boneNode.name, timeInTicksNew, translateNew, scaleNew, orientationNew);
+        glm::mat4 localTransform;
+        if (!hasOld && !hasNew) {
+            localTransform = boneNode.transformation;
+        } else if (!hasOld) {
+            localTransform = composeNodeTransform(translateNew, scaleNew, glm::normalize(orientationNew));
+        } else if (!hasNew) {
+            localTransform = composeNodeTransform(translateOld, scaleOld, glm::normalize(orientationOld));
+        } else {
+            localTransform = composeNodeTransform(translateOld + blendFactor * (translateNew - translateOld),
+                                                  scaleOld + blendFactor * (scaleNew - scaleOld),
+                                                  glm::normalize(glm::slerp(glm::normalize(orientationOld), glm::normalize(orientationNew), blendFactor)));
+        }
+        skeletonFrames[boneID] = boneNode.parentIndex < 0 ? localTransform : skeletonFrames[boneNode.parentIndex] * localTransform;
+        writeBoneSlot(boneID, skeletonFrames[boneID], transforms);
     }
 }
 
-void ModelAsset::traverseAndSetJointTransform(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                              std::shared_ptr<const AnimationInterface> animation, float timeInTicks,
+void ModelAsset::writeBoneSlot(uint32_t boneID, const glm::mat4 &nodeFrame, std::vector<glm::mat4> &transforms) const {
+    if (skeleton[boneID].skinned) {
+        /*
+         * Assimp tutorials compute globalInverse * nodeTransform * offset, with globalInverse being the inverse of the
+         * root node's transform. That strips the root transform out, so the skin ends up in the root's local space.
+         * It is fine for a single skinned mesh, but we keep the root transform: static meshes bake their whole node
+         * chain, root included, into their vertices (MeshAsset), bone attachments use node frames that include it, and
+         * roots often carry the exporter's axis and unit conversion. Skinned meshes have to land in that same space,
+         * or a model mixing skinned and static meshes falls apart whenever the root isn't identity.
+         *
+         * We used to multiply globalMeshInverse * parentOffset in front of this. parentOffset is the mesh node's frame
+         * and globalMeshInverse was its inverse (74a89843 replaced the tutorial's root inverse with that, which fixed
+         * multi mesh models), so the pair was always identity and globalMeshInverse is not stored since .limonmodel
+         * version 9. Never multiply parentOffset alone in here, that applies the mesh frame twice and breaks
+         * animations. The bind pose is the one place it is used alone.
+         */
+        transforms[boneID] = nodeFrame * skeleton[boneID].offset;
+    } else if (boneID < transforms.size()) {
+        transforms[boneID] = nodeFrame;//no vertex uses an unskinned slot, it holds the node frame so bone attachment works (zero otherwise, NaN on attach)
+    }
+}
+
+void ModelAsset::setBindPose(std::vector<glm::mat4> &transforms) const {
+    //FIXME calculating bind pose for each frame is wrong, but I am assuming this part will be removed, and idle pose
+    //will be used instead. If bind pose requirement arises, it should set once, and reused.
+    skeletonFrames.resize(skeleton.size());
+    for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+        const BoneNode &boneNode = skeleton[boneID];
+        skeletonFrames[boneID] = boneNode.parentIndex < 0 ? boneNode.transformation : skeletonFrames[boneNode.parentIndex] * boneNode.transformation;
+        if (boneNode.skinned) {
+            transforms[boneID] = boneNode.parentOffset;//parent here means the mesh node's frame, not the parent bone
+        } else if (boneID < transforms.size()) {
+            transforms[boneID] = skeletonFrames[boneID];
+        }
+    }
+}
+
+void ModelAsset::traverseAndSetJointTransform(const AnimationInterface &animation, float timeInTicks,
                                               std::vector<glm::mat4> &outJointTransforms) const {
-    if (boneNode == nullptr) {
-        return;
-    }
-    glm::vec3 translate, scale;
-    glm::quat orientation;
-    glm::mat4 nodeTransform = boneNode->transformation;
-    if (animation->calculateNodeTransform(boneNode->name, timeInTicks, translate, scale, orientation)) {
-        nodeTransform = glm::translate(glm::mat4(1.0f), translate) * glm::mat4_cast(glm::normalize(orientation)) * glm::scale(glm::mat4(1.0f), scale);
-    }
-    nodeTransform = parentTransform * nodeTransform;
-
-    if (boneNode->boneID < outJointTransforms.size()) {
-        outJointTransforms[boneNode->boneID] = nodeTransform;
-    }
-
-    for (size_t i = 0; i < boneNode->children.size(); ++i) {
-        traverseAndSetJointTransform(boneNode->children[i], nodeTransform, animation, timeInTicks, outJointTransforms);
+    skeletonFrames.resize(skeleton.size());
+    for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+        const BoneNode &boneNode = skeleton[boneID];
+        glm::mat4 localTransform = boneNode.transformation;
+        glm::vec3 translate, scale;
+        glm::quat orientation;
+        if (animation.calculateNodeTransform(boneNode.name, timeInTicks, translate, scale, orientation)) {
+            localTransform = composeNodeTransform(translate, scale, glm::normalize(orientation));
+        }
+        skeletonFrames[boneID] = boneNode.parentIndex < 0 ? localTransform : skeletonFrames[boneNode.parentIndex] * localTransform;
+        if (boneID < outJointTransforms.size()) {
+            outJointTransforms[boneID] = skeletonFrames[boneID];
+        }
     }
 }
 
-void ModelAsset::traverseAndSetBindPoseJointTransform(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                                       std::vector<glm::mat4> &outJointTransforms) const {
-    if (boneNode == nullptr) {
-        return;
-    }
-    glm::mat4 nodeTransform = parentTransform * boneNode->transformation;
-    if (boneNode->boneID < outJointTransforms.size()) {
-        outJointTransforms[boneNode->boneID] = nodeTransform;
-    }
-    for (size_t i = 0; i < boneNode->children.size(); ++i) {
-        traverseAndSetBindPoseJointTransform(boneNode->children[i], nodeTransform, outJointTransforms);
-    }
-}
-
-void ModelAsset::traverseAndSetUnskinnedBindPoseTransform(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                                          std::vector<glm::mat4> &transforms) const {
-    if (boneNode == nullptr) {
-        return;
-    }
-    glm::mat4 nodeTransform = parentTransform * boneNode->transformation;
-    if (boneInformationMap.find(boneNode->name) == boneInformationMap.end() && boneNode->boneID < transforms.size()) {
-        transforms[boneNode->boneID] = nodeTransform;//skinned slots are set by the bind pose loop, see traverseAndSetTransform
-    }
-    for (size_t i = 0; i < boneNode->children.size(); ++i) {
-        traverseAndSetUnskinnedBindPoseTransform(boneNode->children[i], nodeTransform, transforms);
+void ModelAsset::traverseAndSetBindPoseJointTransform(std::vector<glm::mat4> &outJointTransforms) const {
+    skeletonFrames.resize(skeleton.size());
+    for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+        const BoneNode &boneNode = skeleton[boneID];
+        skeletonFrames[boneID] = boneNode.parentIndex < 0 ? boneNode.transformation : skeletonFrames[boneNode.parentIndex] * boneNode.transformation;
+        if (boneID < outJointTransforms.size()) {
+            outJointTransforms[boneID] = skeletonFrames[boneID];
+        }
     }
 }
 
@@ -1295,134 +1250,55 @@ void ModelAsset::deserializeCustomizations() {
 }
 
 int32_t ModelAsset::buildEditorBoneTree(int32_t selectedBoneNodeID, bool followSelection) {
-   if(rootNode != nullptr) {
-       return buildEditorBoneTreeRecursive(rootNode, selectedBoneNodeID, followSelection);
+   if(!skeleton.empty()) {
+       return buildEditorBoneTreeRecursive(0, selectedBoneNodeID, followSelection);
    }
    return -1;//not found
 }
 
-//Used only to decide whether an ancestor branch must be force-opened to reveal selectedBoneID (see followSelection
-//below) -- true for the node itself too, so every ancestor level up to and including the selected node's parent
-//gets expanded.
-static bool subtreeContainsBone(const std::shared_ptr<BoneNode> &boneNode, int32_t targetBoneID) {
-    if (boneNode == nullptr) {
-        return false;
-    }
-    if (static_cast<int32_t>(boneNode->boneID) == targetBoneID) {
-        return true;
-    }
-    for (const auto &child : boneNode->children) {
-        if (subtreeContainsBone(child, targetBoneID)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-int32_t ModelAsset::buildEditorBoneTreeRecursive(std::shared_ptr<BoneNode> boneNode, int32_t selectedBoneNodeID, bool followSelection) {
+int32_t ModelAsset::buildEditorBoneTreeRecursive(uint32_t boneID, int32_t selectedBoneNodeID, bool followSelection) {
     int32_t result = -1;
-    if(boneNode == nullptr) {
-        return result;
-    }
-    bool isSelected = (selectedBoneNodeID == (int32_t)boneNode->boneID);
+    const BoneNode &boneNode = skeleton[boneID];
+    bool isSelected = (selectedBoneNodeID == (int32_t)boneID);
     ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | (isSelected ? ImGuiTreeNodeFlags_Selected : 0);
 
-    if(boneNode->children.size() == 0) {
+    if(boneNode.subtreeEnd == boneID + 1) {
         node_flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-        ImGui::TreeNodeEx((boneNode->name + "##BoneTree" + std::to_string(boneNode->boneID)).c_str(), node_flags);
+        ImGui::TreeNodeEx((boneNode.name + "##BoneTree" + std::to_string(boneID)).c_str(), node_flags);
         if (followSelection && isSelected) {
             ImGui::SetScrollHereY();
         }
         if (ImGui::IsItemClicked()) {
-            result = boneNode->boneID;
+            result = boneID;
             return result;
         }
     } else {
-        if (followSelection && subtreeContainsBone(boneNode, selectedBoneNodeID)) {
+        //the selected node itself counts too, so every level down to it opens
+        if (followSelection && selectedBoneNodeID >= (int32_t)boneID && selectedBoneNodeID < (int32_t)boneNode.subtreeEnd) {
             //Force this branch open so navigating here from a preview-image click reveals the target node, even
             //if the user had this branch collapsed. Only forced for the one frame followSelection is true.
             ImGui::SetNextItemOpen(true, ImGuiCond_Always);
         }
-        bool nodeOpen = ImGui::TreeNodeEx((boneNode->name + "##BoneTree" + std::to_string(boneNode->boneID)).c_str(), node_flags);
+        bool nodeOpen = ImGui::TreeNodeEx((boneNode.name + "##BoneTree" + std::to_string(boneID)).c_str(), node_flags);
         if (followSelection && isSelected) {
             ImGui::SetScrollHereY();
         }
         if(nodeOpen) {
             if (ImGui::IsItemClicked()) {
-                result = boneNode->boneID;
+                result = boneID;
             }
-            for (size_t i = 0; i < boneNode->children.size(); ++i) {
-                result = std::max(buildEditorBoneTreeRecursive(boneNode->children[i], selectedBoneNodeID, followSelection), result);
+            for (uint32_t childID = boneID + 1; childID < boneNode.subtreeEnd; childID = skeleton[childID].subtreeEnd) {
+                result = std::max(buildEditorBoneTreeRecursive(childID, selectedBoneNodeID, followSelection), result);
             }
             ImGui::TreePop();
         } else {
             if (ImGui::IsItemClicked()) {
-                result = boneNode->boneID;
+                result = boneID;
             }
         }
 
     }
     return result;
-}
-
-void ModelAsset::collectBoneHierarchyEdgesRecursive(const std::shared_ptr<BoneNode> &boneNode, std::vector<std::pair<uint32_t, uint32_t>> &edges) const {
-    if (boneNode == nullptr) {
-        return;
-    }
-    //Every node's joint transform (see traverseAndSetJointTransform) is computed unconditionally, regardless of
-    //boneInformationMap membership -- so every node in the hierarchy has a meaningful joint position, including
-    //structural nodes (e.g. a spine/chest connector) with no direct skin weights. No filtering needed here.
-    for (size_t i = 0; i < boneNode->children.size(); ++i) {
-        edges.emplace_back(boneNode->children[i]->boneID, boneNode->boneID);
-        collectBoneHierarchyEdgesRecursive(boneNode->children[i], edges);
-    }
-}
-
-void ModelAsset::collectUnskinnedBoneIDsRecursive(const std::shared_ptr<BoneNode> &boneNode, std::vector<uint32_t> &boneIDs) const {
-    if (boneNode == nullptr) {
-        return;
-    }
-    if (boneInformationMap.find(boneNode->name) == boneInformationMap.end()) {
-        boneIDs.push_back(boneNode->boneID);
-    }
-    for (size_t i = 0; i < boneNode->children.size(); ++i) {
-        collectUnskinnedBoneIDsRecursive(boneNode->children[i], boneIDs);
-    }
-}
-
-int32_t ModelAsset::findBoneIDByNameRecursive(const std::shared_ptr<BoneNode> &boneNode, const std::string &boneName) const {
-    if (boneNode == nullptr) {
-        return -1;
-    }
-    if (boneNode->name == boneName) {
-        return static_cast<int32_t>(boneNode->boneID);
-    }
-    for (size_t i = 0; i < boneNode->children.size(); ++i) {
-        int32_t foundBoneID = findBoneIDByNameRecursive(boneNode->children[i], boneName);
-        if (foundBoneID != -1) {
-            return foundBoneID;
-        }
-    }
-    return -1;
-}
-
-bool ModelAsset::findBoneBindOffsetRecursive(const std::shared_ptr<BoneNode> &boneNode, int32_t boneID, glm::mat4 &offset) const {
-    if (boneNode == nullptr) {
-        return false;
-    }
-    if (static_cast<int32_t>(boneNode->boneID) == boneID) {
-        std::unordered_map<std::string, BoneInformation>::const_iterator information = boneInformationMap.find(boneNode->name);
-        if (information != boneInformationMap.end()) {
-            offset = information->second.offset;
-        }
-        return true;
-    }
-    for (size_t i = 0; i < boneNode->children.size(); ++i) {
-        if (findBoneBindOffsetRecursive(boneNode->children[i], boneID, offset)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool ModelAsset::isHullInsidePoints(const btShapeHull *hull, const glm::vec3 &pointsMin, const glm::vec3 &pointsMax, float margin) const {

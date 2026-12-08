@@ -48,9 +48,6 @@ private:
     std::vector<glm::vec2> textureCoordinates;
     std::string name;
 
-    std::shared_ptr<const BoneNode> skeleton;
-    std::map<std::string, uint32_t> boneIdMap;
-
     bool bones;
 
     //below 2 elements are used for passing id-weight pairs to GPU
@@ -78,7 +75,8 @@ private:
 #endif
     MeshAsset(){}
 public:
-    MeshAsset(const aiMesh *currentMesh, std::string name, std::shared_ptr<const BoneNode> meshSkeleton,
+    //skeleton is only read here, to give each weight its bone ID
+    MeshAsset(const aiMesh *currentMesh, std::string name, const std::vector<BoneNode> &skeleton,
               const glm::mat4 &parentTransform, const bool isPartOfAnimated, bool reverseWinding = false);
     //AssetManager keeps one of each, a copy would share the render list id
     MeshAsset(const MeshAsset&) = delete;
@@ -216,8 +214,6 @@ public:
         //FIXME buffer objects are not freed!
     }
 
-    void fillBoneMap(std::shared_ptr<const BoneNode> boneNode);
-
     const std::string& getName() const {
         return name;
     }
@@ -225,7 +221,7 @@ public:
     //a change here changes the .limonmodel layout, bump ModelAsset::LIMONMODEL_VERSION
     template<class Archive>
     void serialize(Archive & archive){
-        archive( vertices, normals, textureCoordinates, faces, vertexCount, triangleCount, offsets, builtPlan, bakedOccluders, skeleton, bones, boneIDs, boneWeights, boneIdMap, name, isPartOfAnimated, parentTransform, minAABB, maxAABB);
+        archive( vertices, normals, textureCoordinates, faces, vertexCount, triangleCount, offsets, builtPlan, bakedOccluders, bones, boneIDs, boneWeights, name, isPartOfAnimated, parentTransform, minAABB, maxAABB);
     }
 #endif
 };

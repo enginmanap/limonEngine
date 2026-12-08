@@ -26,8 +26,7 @@ class ModelAsset;
  * to the GPU, they only exist to be written out. The caller must have added the scene's embedded textures under sourcePath.
  */
 class ModelAssetBuilder {
-    static void collectRestGlobals(const std::shared_ptr<BoneNode> &boneNode, const glm::mat4 &parentTransform,
-                                   std::map<std::string, glm::mat4> &restGlobals);
+    static void collectRestGlobals(const std::vector<BoneNode> &skeleton, std::map<std::string, glm::mat4> &restGlobals);
     static void rebindGroupSkins(ModelAsset &asset, const aiScene *scene, const aiNode *node, glm::mat4 parentTransform,
                                  const std::set<std::pair<const aiNode *, uint32_t>> &includedMeshes,
                                  const std::map<std::string, glm::mat4> &restGlobals);

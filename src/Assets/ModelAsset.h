@@ -43,17 +43,6 @@ private:
     void loadCPUPart() override;
     void loadGPUPart() override;
 
-    struct BoneInformation {
-        glm::mat4 offset;
-        glm::mat4 parentOffset;
-        glm::mat4 globalMeshInverse;
-
-        template<class Archive>
-        void serialize( Archive & ar ) {
-            ar( offset, parentOffset, globalMeshInverse);
-        }
-    };
-
     struct AnimationSection {
         std::string baseAnimationName;
         std::string animationName;
@@ -77,8 +66,7 @@ private:
     bool reverseWinding = false;
 
     std::map<std::string, std::shared_ptr<AnimationInterface>> animations;//shared for animation sections
-    std::shared_ptr<BoneNode> rootNode = nullptr;//bones are shared with meshes
-    int32_t boneIDCounter, boneIDCounterPerMesh;
+    std::vector<BoneNode> skeleton;//depth first, a node's index is its bone ID. Meshes look their bones up by name here while they are built
 
     glm::vec3 boundingBoxMin;
     glm::vec3 boundingBoxMax;
@@ -90,7 +78,6 @@ private:
     std::vector<AnimationSection> animationSections;
 
     std::unordered_map<std::string, std::shared_ptr<MeshAsset>> simplifiedMeshes;//physics
-    std::unordered_map<std::string, BoneInformation> boneInformationMap;
 
     std::vector<btCompoundShape *> shapeCopies;
     btCompoundShape *compoundShapeForConvex = nullptr; // used for non zero mass objects or animated objects
@@ -120,13 +107,16 @@ private:
     //if it was, then we would need a stack
 
     //null keptNodes takes the whole subtree
-    std::shared_ptr<BoneNode> loadNodeTree(const aiNode *node, const std::set<const aiNode *> *keptNodes = nullptr);
+    void appendSkeletonNodes(const aiNode *node, int32_t parentIndex, const std::set<const aiNode *> *keptNodes = nullptr);
 
-    bool findNode(const std::string &nodeName, std::shared_ptr<BoneNode>& foundNode, std::shared_ptr<BoneNode> searchRoot) const;
+    void traverseAndSetTransform(const AnimationInterface &animation, float timeInTicks, std::vector<glm::mat4> &transforms) const;
 
-    void traverseAndSetTransform(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform, std::shared_ptr<const AnimationInterface> animation,
-                                 float timeInTicks,
-                                 std::vector<glm::mat4> &transforms) const;
+    void traverseAndSetTransformBlended(const AnimationInterface &animationOld, float timeInTicksOld,
+                                        const AnimationInterface &animationNew, float timeInTicksNew,
+                                        float blendFactor, std::vector<glm::mat4> &transforms) const;
+
+    void writeBoneSlot(uint32_t boneID, const glm::mat4 &nodeFrame, std::vector<glm::mat4> &transforms) const;
+    void setBindPose(std::vector<glm::mat4> &transforms) const;
 
     /**
     Used only by editor preview of bones/animations
@@ -135,27 +125,14 @@ private:
 
     Sets the matrices for joints, so editor can render them
     */
-    void traverseAndSetJointTransform(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                      std::shared_ptr<const AnimationInterface> animation, float timeInTicks,
+    void traverseAndSetJointTransform(const AnimationInterface &animation, float timeInTicks,
                                       std::vector<glm::mat4> &outJointTransforms) const;
     /**
     Used only by editor preview of bones/animations
 
     Same as above, but for no-animation/t-pose case
     */
-    void traverseAndSetBindPoseJointTransform(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                              std::vector<glm::mat4> &outJointTransforms) const;
-
-    void traverseAndSetUnskinnedBindPoseTransform(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                                  std::vector<glm::mat4> &transforms) const;
-
-    void traverseAndSetTransformBlended(std::shared_ptr<const BoneNode> boneNode, const glm::mat4 &parentTransform,
-                                        std::shared_ptr<const AnimationInterface> animationOld,
-                                        float timeInTicksOld,
-                                        std::shared_ptr<const AnimationInterface> animationNew,
-                                        float timeInTicksNew,
-                                        float blendFactor,
-                                        std::vector<glm::mat4> &transforms) const;
+    void traverseAndSetBindPoseJointTransform(std::vector<glm::mat4> &outJointTransforms) const;
 
     const aiNodeAnim *findNodeAnimation(aiAnimation *pAnimation, std::string basic_string) const;
 
@@ -166,15 +143,7 @@ private:
     void loadMixamoAnimations();
     std::string getFlipAxes() const;
 
-    int32_t buildEditorBoneTreeRecursive(std::shared_ptr<BoneNode> boneNode, int32_t selectedBoneNodeID, bool followSelection);
-
-    void collectBoneHierarchyEdgesRecursive(const std::shared_ptr<BoneNode> &boneNode, std::vector<std::pair<uint32_t, uint32_t>> &edges) const;
-
-    void collectUnskinnedBoneIDsRecursive(const std::shared_ptr<BoneNode> &boneNode, std::vector<uint32_t> &boneIDs) const;
-
-    int32_t findBoneIDByNameRecursive(const std::shared_ptr<BoneNode> &boneNode, const std::string &boneName) const;
-
-    bool findBoneBindOffsetRecursive(const std::shared_ptr<BoneNode> &boneNode, int32_t boneID, glm::mat4 &offset) const;
+    int32_t buildEditorBoneTreeRecursive(uint32_t boneID, int32_t selectedBoneNodeID, bool followSelection);
 
 #ifdef CEREAL_SUPPORT
     friend class cereal::access;
@@ -240,7 +209,7 @@ public:
     //written before the archive and checked before it is read, so a file in another layout is refused instead of parsed.
     //Any change to what the file stores bumps the version, in any class it holds: MeshAsset, LodLadder, LevelPlan...
     static constexpr uint32_t LIMONMODEL_MAGIC = 0x4C444D4C;//"LMDL" in file order
-    static constexpr uint32_t LIMONMODEL_VERSION = 8;//2: embedded textures belong to the file itself, 4: materials keep the texture path the asset asked for, never the file a lookup found, 5: LOD steps judge filled openings, 6: bone hulls come from the vertex weights, the per bone vertex lists are gone, 7: LOD steps are sizes on screen with a switch distance factor, occluders baked from each level's own vertices, 8: a mesh judged alone may not fill an opening, LOD steps keep an error per mesh
+    static constexpr uint32_t LIMONMODEL_VERSION = 9;//2: embedded textures belong to the file itself, 4: materials keep the texture path the asset asked for, never the file a lookup found, 5: LOD steps judge filled openings, 6: bone hulls come from the vertex weights, the per bone vertex lists are gone, 7: LOD steps are sizes on screen with a switch distance factor, occluders baked from each level's own vertices, 8: a mesh judged alone may not fill an opening, LOD steps keep an error per mesh, 9: one flat skeleton with the skinning offsets on its nodes, meshes keep no skeleton of their own
 
     //true for an asset loaded from a limonmodel, where the file itself is the store rather than a sidecar
     bool isConvertedAsset() const;
@@ -354,13 +323,14 @@ public:
 
     int32_t buildEditorBoneTree(int32_t selectedBoneNodeID, bool followSelection);
 
-    /**
-    This might be cached, but since it is used for rendering, and we already limit bone count to 128, there is
-    virtually no chance this will become a measurable time spent.
-    */
-    //-1 if this model has no bone with that name, the names are the ones the editor lists
+    //-1 if this model has no bone with that name, the names are the ones the editor lists. Not for per tick use, it scans
     int32_t getBoneIDByName(const std::string &boneName) const {
-        return findBoneIDByNameRecursive(rootNode, boneName);
+        for (size_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+            if (skeleton[boneID].name == boneName) {
+                return static_cast<int32_t>(boneID);
+            }
+        }
+        return -1;
     }
 
     /**
@@ -368,21 +338,30 @@ public:
      * so skinning matrix * inverse(this) is the bone's own frame in model space.
      */
     glm::mat4 getBoneBindOffset(int32_t boneID) const {
-        glm::mat4 offset(1.0f);
-        findBoneBindOffsetRecursive(rootNode, boneID, offset);
-        return offset;
+        if (boneID < 0 || static_cast<size_t>(boneID) >= skeleton.size()) {
+            return glm::mat4(1.0f);
+        }
+        return skeleton[boneID].offset;
     }
 
     std::vector<std::pair<uint32_t, uint32_t>> getBoneHierarchyEdges() const {
         std::vector<std::pair<uint32_t, uint32_t>> edges;
-        collectBoneHierarchyEdgesRecursive(rootNode, edges);
+        for (size_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+            if (skeleton[boneID].parentIndex >= 0) {
+                edges.emplace_back(static_cast<uint32_t>(boneID), static_cast<uint32_t>(skeleton[boneID].parentIndex));
+            }
+        }
         return edges;
     }
 
     //nodes no vertex is weighted to, the pose writes their node frame instead of a skinning matrix
     std::vector<uint32_t> getUnskinnedBoneIDs() const {
         std::vector<uint32_t> boneIDs;
-        collectUnskinnedBoneIDsRecursive(rootNode, boneIDs);
+        for (size_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+            if (!skeleton[boneID].skinned) {
+                boneIDs.push_back(static_cast<uint32_t>(boneID));
+            }
+        }
         return boneIDs;
     }
 #ifdef CEREAL_SUPPORT
@@ -415,7 +394,7 @@ public:
         }
         const std::map<const Material *, std::string> *previousSaveNames = Material::activeSaveNames();
         Material::activeSaveNames() = &ownNames;
-        ar(sourcePathToWrite, boneIDCounter, boneIDCounterPerMesh, textures,                   hasAnimation, rootNode, boundingBoxMax, boundingBoxMin, centerOffset, boneInformationMap, simplifiedMeshes, meshes, animations, animationSections, customizationAfterSave, materialMap, meshMaterials, transparentMaterialUsed, lodLadder);
+        ar(sourcePathToWrite, textures,                   hasAnimation, skeleton, boundingBoxMax, boundingBoxMin, centerOffset, simplifiedMeshes, meshes, animations, animationSections, customizationAfterSave, materialMap, meshMaterials, transparentMaterialUsed, lodLadder);
         Material::activeSaveNames() = previousSaveNames;
     }
 
@@ -423,7 +402,7 @@ public:
     void load( Archive & ar ) {
         std::vector<std::shared_ptr<Material>> meshMaterials;
         std::vector<std::shared_ptr<const AssetManager::EmbeddedTexture>> embeddedTextures;
-        ar(sourcePath, boneIDCounter, boneIDCounterPerMesh, embeddedTextures, hasAnimation, rootNode, boundingBoxMax, boundingBoxMin, centerOffset, boneInformationMap, simplifiedMeshes, meshes, animations, animationSections, customizationAfterSave, materialMap, meshMaterials, transparentMaterialUsed, lodLadder);
+        ar(sourcePath, embeddedTextures, hasAnimation, skeleton, boundingBoxMax, boundingBoxMin, centerOffset, simplifiedMeshes, meshes, animations, animationSections, customizationAfterSave, materialMap, meshMaterials, transparentMaterialUsed, lodLadder);
         if (meshMaterials.size() != meshes.size()) {
             AssetManager::failLoad(name + " has " + std::to_string(meshes.size()) + " meshes but " + std::to_string(meshMaterials.size()) +
                                    " mesh materials, the file is broken. Re-export it from its source model.");
