@@ -123,6 +123,7 @@ World::World(const std::string &name, PlayerInfo startingPlayerType, InputHandle
 
     collisionConfiguration = new btDefaultCollisionConfiguration();
     dispatcher = new btCollisionDispatcher(collisionConfiguration);
+    dispatcher->setNearCallback(&World::skipGhostPairsNearCallback);//ghost pairs only feed the ghost's overlap list, a contact test on them is wasted
 
     solver = new btSequentialImpulseConstraintSolver;
 
@@ -608,6 +609,15 @@ void World::markActivatedByPair(const btCollisionObject *candidate, const btColl
     if (model != nullptr && model->isAnimated()) {
         physicsActivatedModels.push_back(model->getWorldObjectID());
     }
+}
+
+void World::skipGhostPairsNearCallback(btBroadphasePair &collisionPair, btCollisionDispatcher &dispatcher, const btDispatcherInfo &dispatchInfo) {
+    const btCollisionObject* object0 = static_cast<const btCollisionObject*>(collisionPair.m_pProxy0->m_clientObject);
+    const btCollisionObject* object1 = static_cast<const btCollisionObject*>(collisionPair.m_pProxy1->m_clientObject);
+    if (object0->getInternalType() == btCollisionObject::CO_GHOST_OBJECT || object1->getInternalType() == btCollisionObject::CO_GHOST_OBJECT) {
+        return;
+    }
+    btCollisionDispatcher::defaultNearCallback(collisionPair, dispatcher, dispatchInfo);
 }
 
 void World::evaluatePoseOnce(uint32_t modelID) {

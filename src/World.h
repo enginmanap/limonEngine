@@ -420,6 +420,7 @@ private:
     void markActivatedByPair(const btCollisionObject *candidate, const btCollisionObject *other);
     void evaluatePoseOnce(uint32_t modelID);
     void updateAnimatedSleepStates();
+    static void skipGhostPairsNearCallback(btBroadphasePair &collisionPair, btCollisionDispatcher &dispatcher, const btDispatcherInfo &dispatchInfo);
 
     //ends a custom animation but keeps the object on its real parent
     void finishCustomAnimation(AnimationStatus *animationStatus);
