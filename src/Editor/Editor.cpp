@@ -830,7 +830,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
     }
     /* window definitions */
     {
-        ImGui::Begin("Editor");
+        ImGui::Begin("World Editor");
         ImGui::BeginDisabled(isPacking());//nothing that could load an asset may run while the packer loads
         ImGuiIO& io = ImGui::GetIO();
         if(world->guiPickMode == false) {
