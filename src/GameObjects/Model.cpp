@@ -332,6 +332,28 @@ void Model::collectUnskinnedBoneIDs() {
     }
 }
 
+void Model::poseBoneHull(btCompoundShape *compoundShape, int childIndex, const glm::mat4 &skinningMatrix) {
+    //bullet takes child transforms as rigid, a scaled basis would scale the hull margin with it. Assets in other units carry their unit scale here
+    const glm::vec3 boneScale(glm::length(glm::vec3(skinningMatrix[0])), glm::length(glm::vec3(skinningMatrix[1])), glm::length(glm::vec3(skinningMatrix[2])));
+    //a child placed by hand skips what setLocalScaling does for the compound's own scale. Toggling the scale around
+    //the updates instead rescans every hull's points twice per tick
+    const btVector3 &compoundScale = compoundShape->getLocalScaling();
+    glm::mat4 rigidMatrix = skinningMatrix;
+    rigidMatrix[0] /= boneScale.x;
+    rigidMatrix[1] /= boneScale.y;
+    rigidMatrix[2] /= boneScale.z;
+    btTransform transform;
+    transform.setFromOpenGLMatrix(glm::value_ptr(rigidMatrix));
+    transform.setOrigin(transform.getOrigin() * compoundScale);
+    btCollisionShape *childShape = compoundShape->getChildShape(childIndex);
+    const btVector3 childScale = compoundScale * GLMConverter::GLMToBlt(boneScale);
+    //only when a clip keys scale, the hull rescans its points on every call
+    if ((childShape->getLocalScaling() - childScale).length2() > 1e-8f * childScale.length2()) {
+        childShape->setLocalScaling(childScale);
+    }
+    compoundShape->updateChildTransform(childIndex, transform, false);
+}
+
 void Model::evaluatePose() {
     // we might need to evaluate a pose, if an attachment to a bone exists. In that case, parent pose needs to be updated for child to actually follow
     Model* boneParentModel = parentBoneID != -1 ? dynamic_cast<Model*>(parentObject) : nullptr;
@@ -351,17 +373,11 @@ void Model::evaluatePose() {
             cullingEntry->modelAsset->getTransform(animationNameHash, animationTime, animationLooped, boneTransforms);
         }
         //written even while disconnected, reconnecting would otherwise bring back the bind pose shape
-        //the compound keeps child origins scaled, scaling ours here is what setLocalScaling would do. Toggling the
-        //scale around the updates instead rescans every hull's points twice per tick
-        const btVector3 compoundScale = compoundShape->getLocalScaling();
         for (const std::pair<const uint32_t, uint32_t>& boneChild : boneIdCompoundChildMap) {
             if (boneChild.first >= boneTransforms.size()) {
                 continue;
             }
-            btTransform transform;
-            transform.setFromOpenGLMatrix(glm::value_ptr(boneTransforms[boneChild.first]));
-            transform.setOrigin(transform.getOrigin() * compoundScale);
-            compoundShape->updateChildTransform(boneChild.second, transform, false);
+            poseBoneHull(compoundShape, boneChild.second, boneTransforms[boneChild.first]);
             boneTransforms[boneChild.first] = centerOffsetMatrix * boneTransforms[boneChild.first];
         }
         for (uint32_t boneID : unskinnedBoneIDs) {

@@ -101,6 +101,7 @@ private:
     float getLodObjectScale() const;
 
     void collectUnskinnedBoneIDs();
+    static void poseBoneHull(btCompoundShape *compoundShape, int childIndex, const glm::mat4 &skinningMatrix);
 
 public:
 
@@ -194,9 +195,7 @@ public:
             if (boneChild.first >= boneTransforms.size()) {
                 continue;
             }
-            btTransform transform;
-            transform.setFromOpenGLMatrix(glm::value_ptr(boneTransforms[boneChild.first]));
-            compoundShape->updateChildTransform(boneChild.second, transform, false);
+            poseBoneHull(compoundShape, boneChild.second, boneTransforms[boneChild.first]);
         }
         if(isScaled) {
             compoundShape->setLocalScaling(GLMConverter::GLMToBlt(this->getTransformation()->getScale()));

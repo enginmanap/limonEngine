@@ -65,7 +65,18 @@ private:
     bool flipX = false, flipY = false, flipZ = false;
     bool reverseWinding = false;
 
+public:
+    //every pose of one clip fits in these, at model scale 1 and before centerOffset. The box is hull geometry only:
+    //bullet's margin is absolute, the reader adds it after scaling. Bone ranges are the origin of the bone's own frame
+    struct ClipBounds {
+        glm::vec3 aabbMin = glm::vec3(0.0f);
+        glm::vec3 aabbMax = glm::vec3(0.0f);
+        std::vector<glm::vec3> boneMin;//per bone ID
+        std::vector<glm::vec3> boneMax;
+    };
+private:
     std::map<std::string, std::shared_ptr<AnimationInterface>> animations;//shared for animation sections
+    std::unordered_map<const AnimationKeys *, ClipBounds> clipBounds;//both names of a clip and its sections share one keys object
     //the same animations by the hash of their name, built at load. A section saved under a taken name only replaces the value, the iterator stays
     std::unordered_map<uint64_t, std::map<std::string, std::shared_ptr<AnimationInterface>>::const_iterator> animationsByNameHash;
     std::vector<BoneNode> skeleton;//depth first, a node's index is its bone ID. Meshes look their bones up by name here while they are built
@@ -125,6 +136,8 @@ private:
                                         float blendFactor, std::vector<glm::mat4> &transforms) const;
 
     void writeBoneSlot(uint32_t boneID, const glm::mat4 &nodeFrame, std::vector<glm::mat4> &transforms) const;
+    //needs the hulls and the bound keys, so it runs last in a load
+    void bakeClipBounds();
     void setBindPose(std::vector<glm::mat4> &transforms) const;
 
     /**
@@ -172,6 +185,9 @@ public:
     static bool setStandInTexture(Material &material, const std::string &standInPath);
 
     void bakeAllOccluderLods();//the limonmodel export calls this, load only bakes the level the option asks for
+
+    //nullptr for the bind pose or an asset that isn't animated
+    const ClipBounds *getClipBounds(uint64_t animationNameHash) const;
 
     //the steps, where they are used, and everything the editor edits about them
     const LodLadder &getLodLadder() const {

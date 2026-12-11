@@ -181,6 +181,7 @@ void ModelAsset::loadCPUPart() {
     this->deserializeCustomizations();//sections need no binding, their base is bound. They index themselves
 
     buildPhysicsMeshes();
+    bakeClipBounds();
 }
 
 void ModelAsset::loadMixamoAnimations() {
@@ -367,6 +368,10 @@ void ModelAsset::loadConvertedCPUPart() {
     buildLodLevels(LodLadder::BuildMode::NORMAL);
     bindAnimationsToSkeleton();
     indexAnimations();
+    if (AssetManager::hasLoadFailed()) {
+        return;
+    }
+    bakeClipBounds();
 #else
     std::cerr << "Limon compiled without limonmodel support, " << name << " can't be loaded. Compile should define \"CEREAL_SUPPORT\". Exiting..." << std::endl;
     exit(-1);
@@ -1060,6 +1065,79 @@ void ModelAsset::writeBoneSlot(uint32_t boneID, const glm::mat4 &nodeFrame, std:
     } else if (boneID < transforms.size()) {
         transforms[boneID] = nodeFrame;//no vertex uses an unskinned slot, it holds the node frame so bone attachment works (zero otherwise, NaN on attach)
     }
+}
+
+void ModelAsset::bakeClipBounds() {
+    clipBounds.clear();
+    if (!isAnimated() || bulletHullMap.empty()) {
+        return;
+    }
+    std::vector<glm::mat4> transforms(skeleton.size());
+    std::vector<glm::mat4> inverseBindOffsets(skeleton.size());
+    for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+        inverseBindOffsets[boneID] = glm::inverse(skeleton[boneID].offset);
+    }
+    //from the points, bullet's own boxes carry the margin twice and it doesn't scale with the model
+    std::map<uint32_t, std::pair<glm::vec3, glm::vec3>> hullCenterAndHalfExtents;
+    for (const std::pair<const uint32_t, btConvexHullShape *> &boneHull : bulletHullMap) {
+        glm::vec3 pointMin(std::numeric_limits<float>::max());
+        glm::vec3 pointMax(std::numeric_limits<float>::lowest());
+        const btVector3 *points = boneHull.second->getUnscaledPoints();
+        for (int pointIndex = 0; pointIndex < boneHull.second->getNumPoints(); ++pointIndex) {
+            pointMin = glm::min(pointMin, GLMConverter::BltToGLM(points[pointIndex]));
+            pointMax = glm::max(pointMax, GLMConverter::BltToGLM(points[pointIndex]));
+        }
+        hullCenterAndHalfExtents[boneHull.first] = std::make_pair((pointMin + pointMax) * 0.5f, (pointMax - pointMin) * 0.5f);
+    }
+    for (const std::pair<const std::string, std::shared_ptr<AnimationInterface>> &animation : animations) {
+        if (dynamic_cast<const AnimationAssimpSection *>(animation.second.get()) != nullptr) {
+            continue;//plays its base's keys, baking only its own span would leave the base's bound short
+        }
+        float timeOffset = 0.0f;
+        const AnimationKeys &keys = getBoundKeys(*animation.second, timeOffset);
+        if (clipBounds.find(&keys) != clipBounds.end()) {
+            continue;
+        }
+        ClipBounds &bounds = clipBounds[&keys];
+        bounds.aabbMin = glm::vec3(std::numeric_limits<float>::max());
+        bounds.aabbMax = glm::vec3(std::numeric_limits<float>::lowest());
+        bounds.boneMin.assign(skeleton.size(), glm::vec3(std::numeric_limits<float>::max()));
+        bounds.boneMax.assign(skeleton.size(), glm::vec3(std::numeric_limits<float>::lowest()));
+
+        const float ticksPerSecond = animation.second->getTicksPerSecond() != 0 ? animation.second->getTicksPerSecond() : (float) TICK_PER_SECOND;
+        const float stepInTicks = ticksPerSecond / (float) TICK_PER_SECOND;//one game tick of clip time, whatever speed it plays at
+        const float duration = animation.second->getDuration();
+        const uint32_t stepCount = (uint32_t) std::ceil(duration / stepInTicks);
+        for (uint32_t stepIndex = 0; stepIndex <= stepCount; ++stepIndex) {
+            traverseAndSetTransform(*animation.second, std::min(stepIndex * stepInTicks, duration), transforms);
+            for (const std::pair<const uint32_t, std::pair<glm::vec3, glm::vec3>> &hullBox : hullCenterAndHalfExtents) {
+                //split like Model::poseBoneHull: the scale goes on the hull, the rest is rigid. Before centerOffset
+                const glm::mat4 &skinMatrix = transforms[hullBox.first];
+                const glm::vec3 boneScale(glm::length(glm::vec3(skinMatrix[0])), glm::length(glm::vec3(skinMatrix[1])), glm::length(glm::vec3(skinMatrix[2])));
+                const glm::mat3 rotation(glm::vec3(skinMatrix[0]) / boneScale.x, glm::vec3(skinMatrix[1]) / boneScale.y, glm::vec3(skinMatrix[2]) / boneScale.z);
+                const glm::mat3 absoluteRotation(glm::abs(rotation[0]), glm::abs(rotation[1]), glm::abs(rotation[2]));
+                const glm::vec3 center = rotation * (boneScale * hullBox.second.first) + glm::vec3(skinMatrix[3]);
+                const glm::vec3 halfExtents = absoluteRotation * (boneScale * hullBox.second.second);
+                bounds.aabbMin = glm::min(bounds.aabbMin, center - halfExtents);
+                bounds.aabbMax = glm::max(bounds.aabbMax, center + halfExtents);
+            }
+            for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+                const glm::vec3 boneOrigin = glm::vec3((transforms[boneID] * inverseBindOffsets[boneID])[3]);
+                bounds.boneMin[boneID] = glm::min(bounds.boneMin[boneID], boneOrigin);
+                bounds.boneMax[boneID] = glm::max(bounds.boneMax[boneID], boneOrigin);
+            }
+        }
+    }
+}
+
+const ModelAsset::ClipBounds *ModelAsset::getClipBounds(uint64_t animationNameHash) const {
+    const AnimationInterface *animation = findAnimation(animationNameHash);
+    if (animation == nullptr) {
+        return nullptr;
+    }
+    float timeOffset = 0.0f;
+    std::unordered_map<const AnimationKeys *, ClipBounds>::const_iterator found = clipBounds.find(&animation->getKeys(timeOffset));
+    return found != clipBounds.end() ? &found->second : nullptr;
 }
 
 void ModelAsset::setBindPose(std::vector<glm::mat4> &transforms) const {
