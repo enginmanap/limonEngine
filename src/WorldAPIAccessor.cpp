@@ -674,6 +674,10 @@ void WorldAPIAccessor::refreshBroadphaseAabbs(Attachable *moved) {
     Model* model = dynamic_cast<Model*>(moved);
     if(model != nullptr && !model->isDisconnected()) {
         world->dynamicsWorld->updateSingleAabb(model->getRigidBody());
+        btGhostObject* animationGhost = model->getAnimationGhost();
+        if(animationGhost != nullptr && animationGhost->getBroadphaseHandle() != nullptr) {
+            world->dynamicsWorld->updateSingleAabb(animationGhost);
+        }
     }
     TriggerObject* trigger = dynamic_cast<TriggerObject*>(moved);
     if(trigger != nullptr) {
@@ -1133,14 +1137,18 @@ std::vector<LimonTypes::GenericParameter> WorldAPIAccessor::getObjectAABBAPI(uin
         return result;
     }
 
+    model->evaluatePose();//AI takes feet and chest height from this, the clip's box or a stale pose would misplace them
+    glm::vec3 bodyMin, bodyMax;
+    model->getBodyAabb(bodyMin, bodyMax);
+
     LimonTypes::GenericParameter aabbMin;
     aabbMin.valueType = LimonTypes::GenericParameter::ValueTypes::VEC4;
-    aabbMin.value.vectorValue = GLMConverter::GLMToLimon(model->getAabbMin());
+    aabbMin.value.vectorValue = GLMConverter::GLMToLimon(bodyMin);
     result.push_back(aabbMin);
 
     LimonTypes::GenericParameter aabbMax;
     aabbMax.valueType = LimonTypes::GenericParameter::ValueTypes::VEC4;
-    aabbMax.value.vectorValue = GLMConverter::GLMToLimon(model->getAabbMax());
+    aabbMax.value.vectorValue = GLMConverter::GLMToLimon(bodyMax);
     result.push_back(aabbMax);
 
     return result;

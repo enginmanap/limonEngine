@@ -93,7 +93,7 @@ public:
         this->mass = newMass;
     }
 
-    bool disconnectFromPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld) {
+    virtual bool disconnectFromPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld) {
         if(this->disconnected) {
             return false;
         }
@@ -102,7 +102,7 @@ public:
         return true;
     }
 
-    bool connectToPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld, int collisionGroup, int collisionMask) {
+    virtual bool connectToPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld, int collisionGroup, int collisionMask) {
         if(!this->disconnected) {
             return false;
         }
@@ -130,12 +130,20 @@ public:
     // Redeclare as pure virtual so Model and ModelGroup must still implement it.
     bool fillObjects(tinyxml2::XMLDocument &document, tinyxml2::XMLElement *objectsNode) const override = 0;
 
-    void updateAABB() {
+    //the shape as it is now. getAabbMin/Max of an animated model cover its whole clip instead
+    void getBodyAabb(glm::vec3 &bodyMin, glm::vec3 &bodyMax) const {
         btVector3 abMax, abMin;
         // Compute directly from shape + current transform instead of reading the broad-phase
         // cache, which a sleeping body only gets from WorldAPIAccessor::refreshBroadphaseAabbs.
         rigidBody->getCollisionShape()->getAabb(rigidBody->getWorldTransform(), abMin, abMax);
-        setAabb(GLMConverter::BltToGLM(abMin), GLMConverter::BltToGLM(abMax));
+        bodyMin = GLMConverter::BltToGLM(abMin);
+        bodyMax = GLMConverter::BltToGLM(abMax);
+    }
+
+    void updateAABB() {
+        glm::vec3 bodyMin, bodyMax;
+        getBodyAabb(bodyMin, bodyMax);
+        setAabb(bodyMin, bodyMax);
         setDirtyForFrustum();
     }
 

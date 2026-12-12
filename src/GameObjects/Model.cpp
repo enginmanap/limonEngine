@@ -82,6 +82,7 @@ Model::Model(uint32_t objectID,  std::shared_ptr<AssetManager> assetManager, con
     if(isAnimated()) {
         rigidBody->setCollisionFlags(rigidBody->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
         rigidBody->setActivationState(DISABLE_DEACTIVATION);
+        updateAnimationGhostPresence();//before the first pose, which writes the box
         //for animated bodies, setup the first frame
         this->setupForTime(0);
     }
@@ -352,6 +353,113 @@ void Model::poseBoneHull(btCompoundShape *compoundShape, int childIndex, const g
         childShape->setLocalScaling(childScale);
     }
     compoundShape->updateChildTransform(childIndex, transform, false);
+}
+
+bool Model::connectToPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld, int collisionGroup, int collisionMask) {
+    if (!PhysicalRenderable::connectToPhysicsWorld(dynamicsWorld, collisionGroup, collisionMask)) {
+        return false;
+    }
+    updateAnimationGhostPresence();//one left from a detach while connected goes here
+    if (animationGhost != nullptr) {
+        dynamicsWorld->addCollisionObject(animationGhost, ANIMATION_GHOST_COLLISION_GROUP, 0);//mask 0 until the pose requests use it, nothing pairs with it
+    }
+    return true;
+}
+
+bool Model::disconnectFromPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld) {
+    if (!PhysicalRenderable::disconnectFromPhysicsWorld(dynamicsWorld)) {
+        return false;
+    }
+    if (animationGhost != nullptr) {
+        dynamicsWorld->removeCollisionObject(animationGhost);
+    }
+    return true;
+}
+
+//an animated model, or one hanging from an animated model's bone, carries a ghost of the box all its poses fit in.
+//Joining and leaving the world waits for the reconnect WorldAPIAccessor::attach and detach do
+void Model::updateAnimationGhostPresence() {
+    const Model *boneParentModel = parentBoneID != -1 ? dynamic_cast<const Model *>(parentObject) : nullptr;
+    const bool needed = isAnimated() || (boneParentModel != nullptr && boneParentModel->isAnimated());
+    if (needed == (animationGhost != nullptr)) {
+        return;
+    }
+    if (needed) {
+        animationGhostShape = new btBoxShape(btVector3(1, 1, 1));
+        animationGhostShape->setMargin(0.0f);//scaled to the whole bound, a margin would grow it again
+        animationGhost = new btGhostObject();
+        animationGhost->setCollisionShape(animationGhostShape);
+        animationGhost->setCollisionFlags(animationGhost->getCollisionFlags() | btCollisionObject::CF_NO_CONTACT_RESPONSE);
+        animationGhost->setUserPointer(static_cast<GameObject *>(this));
+        animationGhost->setCustomDebugColor(btVector3(1, 1, 1));//brighter than the hulls it surrounds in the debug draw
+    } else if (animationGhost->getBroadphaseHandle() == nullptr) {//still in the world otherwise, deleting it would leave bullet a dangling pointer
+        delete animationGhost;
+        animationGhost = nullptr;
+        delete animationGhostShape;
+        animationGhostShape = nullptr;
+    }
+}
+
+bool Model::computeAnimationGhostBox(const glm::vec3 &poseMin, const glm::vec3 &poseMax, glm::vec3 &outMin, glm::vec3 &outMax) const {
+    glm::vec3 boxMin(std::numeric_limits<float>::max());
+    glm::vec3 boxMax(std::numeric_limits<float>::lowest());
+    if (isAnimated()) {
+        const ClipBounds *clipBounds = cullingEntry->modelAsset->getClipBounds(animationNameHash);
+        if (clipBounds == nullptr) {
+            return false;
+        }
+        glm::mat4 compoundToWorld;
+        rigidBody->getWorldTransform().getOpenGLMatrix(glm::value_ptr(compoundToWorld));
+        //baked at scale 1 in the compound's own frame, the compound scales its children the same way
+        const glm::vec3 scale = GLMConverter::BltToGLM(compoundShape->getLocalScaling());
+        const float hullMargin = compoundShape->getNumChildShapes() > 0 ? compoundShape->getChildShape(0)->getMargin() : 0.0f;
+        clipBounds->growByPoseBox(compoundToWorld, scale, hullMargin, boxMin, boxMax);
+        if (animationBlend) {
+            //a blend can leave both clips' boxes, the last pose covers the tick it was taken
+            const ClipBounds *oldClipBounds = cullingEntry->modelAsset->getClipBounds(animationNameOldHash);
+            if (oldClipBounds != nullptr) {
+                oldClipBounds->growByPoseBox(compoundToWorld, scale, hullMargin, boxMin, boxMax);
+            }
+            boxMin = glm::min(boxMin, poseMin);
+            boxMax = glm::max(boxMax, poseMax);
+        }
+    } else {
+        const Model *parentModel = dynamic_cast<const Model *>(parentObject);
+        const ClipBounds *clipBounds = parentModel != nullptr ? parentModel->cullingEntry->modelAsset->getClipBounds(parentModel->animationNameHash) : nullptr;
+        if (clipBounds == nullptr) {
+            return false;
+        }
+        //the frame a bone attachment pivots on. evaluatePose gives centerOffset to hull and unskinned bones only
+        glm::mat4 boneSpaceToWorld = parentModel->transformation.getWorldTransform();
+        if (parentModel->boneIdCompoundChildMap.count((uint32_t) parentBoneID) != 0 ||
+            std::find(parentModel->unskinnedBoneIDs.begin(), parentModel->unskinnedBoneIDs.end(), (uint32_t) parentBoneID) != parentModel->unskinnedBoneIDs.end()) {
+            boneSpaceToWorld = boneSpaceToWorld * parentModel->centerOffsetMatrix;
+        }
+        if (!clipBounds->growByBoneRange(parentBoneID, boneSpaceToWorld, boxMin, boxMax)) {
+            return false;
+        }
+        if (parentModel->animationBlend) {
+            const ClipBounds *oldClipBounds = parentModel->cullingEntry->modelAsset->getClipBounds(parentModel->animationNameOldHash);
+            if (oldClipBounds != nullptr) {
+                oldClipBounds->growByBoneRange(parentBoneID, boneSpaceToWorld, boxMin, boxMax);
+            }
+            boxMin = glm::min(boxMin, poseMin);
+            boxMax = glm::max(boxMax, poseMax);
+        }
+        //it turns with the bone, so a sphere of its offset from the bone plus its own size covers every turn
+        float boneScale = 1.0f;
+        std::map<uint32_t, Transformation *>::const_iterator boneFrame = parentModel->exposedBoneTransforms.find((uint32_t) parentBoneID);
+        if (boneFrame != parentModel->exposedBoneTransforms.end()) {
+            const glm::vec3 frameScale = glm::abs(boneFrame->second->getScale());
+            boneScale = std::max(frameScale.x, std::max(frameScale.y, frameScale.z));
+        }
+        const float radius = glm::length(transformation.getTranslateSingle()) * boneScale + glm::length((poseMax - poseMin) * 0.5f);
+        boxMin -= glm::vec3(radius);
+        boxMax += glm::vec3(radius);
+    }
+    outMin = boxMin;
+    outMax = boxMax;
+    return true;
 }
 
 void Model::evaluatePose() {
@@ -1401,13 +1509,30 @@ ImGuiResult Model::addImGuiEditorElements(const ImGuiRequest &request) {
 }
 
 void Model::setAabb(const glm::vec3 &newAabbMin, const glm::vec3 &newAabbMax) {
-    cullingEntry->aabbMin = newAabbMin;
-    cullingEntry->aabbMax = newAabbMax;
+    glm::vec3 boxMin = newAabbMin;
+    glm::vec3 boxMax = newAabbMax;
+    if (animationGhost != nullptr) {
+        //culling decides what gets posed, so it reads the box every pose fits in, never the last pose's
+        computeAnimationGhostBox(newAabbMin, newAabbMax, boxMin, boxMax);
+        animationGhostShape->setLocalScaling(GLMConverter::GLMToBlt(glm::max((boxMax - boxMin) * 0.5f, glm::vec3(0.0001f))));
+        btTransform ghostTransform;
+        ghostTransform.setIdentity();
+        ghostTransform.setOrigin(GLMConverter::GLMToBlt((boxMin + boxMax) * 0.5f));
+        animationGhost->setWorldTransform(ghostTransform);//the broadphase follows at the next step, or WorldAPIAccessor::refreshBroadphaseAabbs
+    }
+    cullingEntry->aabbMin = boxMin;
+    cullingEntry->aabbMax = boxMax;
     const glm::vec3 scale = transformation.getScale();//every transform change comes through here
     //level distances are set for the model as authored, so a model scaled up is used at proportionally further distances
     cullingEntry->lodScale = std::max(std::abs(scale.x), std::max(std::abs(scale.y), std::abs(scale.z)));
     if (cullingEntry->nearestModelGroup != nullptr) {
         cullingEntry->nearestModelGroup->markAabbStale();
+    }
+    for (Attachable *child : children) {
+        Model *childModel = dynamic_cast<Model *>(child);
+        if (childModel != nullptr && childModel->animationGhost != nullptr && !childModel->isAnimated()) {
+            childModel->updateAABB();//its box hangs from this model's clip and transform, not its own placement
+        }
     }
 }
 
@@ -1423,6 +1548,8 @@ Model::~Model() {
 
     delete motionState;
     delete rigidBody;
+    delete animationGhost;//out of the world with the body, see disconnectFromPhysicsWorld
+    delete animationGhostShape;
     delete compoundShape;
     for (btCollisionShape* shape:childrenPhysicsShapes) {
         delete shape;
@@ -1471,6 +1598,10 @@ Model::Model(const Model &otherModel, uint32_t objectID, CullingEntry* cullingEn
     this->animationLastFramePlayed = otherModel.animationLastFramePlayed;
     this->animationTimeScale = otherModel.animationTimeScale;
     this->lastSetupTime = otherModel.lastSetupTime;
+    if (isAnimated()) {
+        posePending = true;
+        evaluatePose();//same as setAnimation, the constructor above left the body in the bind pose
+    }
 
     this->temporary = otherModel.temporary;
 

@@ -11,6 +11,7 @@
 #include <set>
 #include <unordered_set>
 #include <glm/gtc/type_ptr.hpp>
+#include <BulletCollision/CollisionDispatch/btGhostObject.h>
 
 #include "../PhysicalRenderable.h"
 #include "../CullingEntry.h"
@@ -36,6 +37,7 @@ struct MeshMeta {
 class Model : public PhysicalRenderable, public GameObject {
 public:
     typedef ::MeshMeta MeshMeta;
+    static constexpr int ANIMATION_GHOST_COLLISION_GROUP = 1 << 8;
 private:
     std::unordered_set<Model*>* pendingTransformUploads = nullptr;//only set while a world holds this model
     const RenderTagBits* renderTagBits = nullptr;//the world's, only set while a world holds this model
@@ -88,6 +90,8 @@ private:
     int32_t selectedBoneID = -1;
     bool boneTreeShouldFollowSelection = false; //FIXME this doesn't belong here, does it?
     std::map<uint32_t, Transformation*> exposedBoneTransforms;
+    btGhostObject *animationGhost = nullptr;//joins and leaves the world with the body
+    btBoxShape *animationGhostShape = nullptr;
 
 
     static ImGuiResult putAIonGUI(ActorInterface *actorInterface, std::vector<LimonTypes::GenericParameter> &parameters,
@@ -102,6 +106,9 @@ private:
 
     void collectUnskinnedBoneIDs();
     static void poseBoneHull(btCompoundShape *compoundShape, int childIndex, const glm::mat4 &skinningMatrix);
+    void updateAnimationGhostPresence();
+    //false without clip bounds, the pose box stands then
+    bool computeAnimationGhostBox(const glm::vec3 &poseMin, const glm::vec3 &poseMax, glm::vec3 &outMin, glm::vec3 &outMax) const;
 
 public:
 
@@ -156,6 +163,7 @@ public:
 protected:
     void parentBoneChanged() override {
         cullingEntry->hangsFromBone = parentBoneID != -1;
+        updateAnimationGhostPresence();
     }
 public:
 
@@ -172,6 +180,15 @@ public:
     Model(const Model& otherModel, uint32_t objectID, CullingEntry* cullingEntry); //kind of copy constructor, except ID
 
     void reloadWithFlip(const std::string &newFlipAxes);
+
+    //final, so calls through a Model resolve without the virtual lookup
+    bool connectToPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld, int collisionGroup, int collisionMask) final;
+    bool disconnectFromPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld) final;
+
+    //nullptr for a model that needs none
+    btGhostObject *getAnimationGhost() const {
+        return animationGhost;
+    }
 
     /**
      * Rebuilds the rigid body's collision shape from the current mass: mass 0 uses the triangle mesh (static),
@@ -262,6 +279,10 @@ public:
 
         this->animationLooped = looped;
         this->animationLastFramePlayed = false;
+        if (isAnimated()) {
+            posePending = true;
+            evaluatePose();//the ghost is set from the clip, the body would keep the old clip's pose until the next tick
+        }
     }
 
     void setAnimationWithBlend(const std::string &animationName, bool looped = true, uint64_t blendTime = 100) {
@@ -278,6 +299,7 @@ public:
         this->animationBlend = true;
 
         this->animationLastFramePlayed = false;
+        updateAABB();//the ghost and culling box follow the clip
     }
 
     std::string getAnimationName() {

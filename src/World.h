@@ -209,6 +209,7 @@ private:
         COLLIDE_STATIC_MODELS    = 1 << 5, //Collide with All Models
         COLLIDE_KINEMATIC_MODELS = 1 << 6, //Collide with All Models
         COLLIDE_DYNAMIC_MODELS   = 1 << 7, //Collide with All Models
+        COLLIDE_ANIMATION_GHOST  = Model::ANIMATION_GHOST_COLLISION_GROUP, //The conservative box of an animated model
         COLLIDE_END_ELEMENT      = -1
     };
 

@@ -1995,7 +1995,9 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                                 gameObjectUnderSelected = static_cast<GameObject *>(resultCallback->m_hitCollisionObject->getUserPointer());
                             }
                             if (gameObjectUnderSelected != nullptr) {
-                                selectedObject->getTransformation()->addTranslate(glm::vec3(0.0f, resultCallback->m_hitPointWorld.y() - selectedObject->getAabbMin().y, 0.0f));
+                                glm::vec3 bodyMin, bodyMax;
+                                selectedObject->getBodyAabb(bodyMin, bodyMax);
+                                selectedObject->getTransformation()->addTranslate(glm::vec3(0.0f, resultCallback->m_hitPointWorld.y() - bodyMin.y, 0.0f));
                                 selectedObject->updateAABB();
 
                             }

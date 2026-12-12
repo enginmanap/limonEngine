@@ -23,6 +23,11 @@ struct ClipBounds {
     std::vector<glm::vec3> boneMin;//per bone ID
     std::vector<glm::vec3> boneMax;
 
+    //compoundToWorld is rigid, the compound's scale comes separately like bullet keeps it
+    void growByPoseBox(const glm::mat4 &compoundToWorld, const glm::vec3 &scale, float hullMargin, glm::vec3 &boxMin, glm::vec3 &boxMax) const;
+    //false for a bone the clip has no range for
+    bool growByBoneRange(int32_t boneID, const glm::mat4 &boneSpaceToWorld, glm::vec3 &boxMin, glm::vec3 &boxMax) const;
+
 #ifdef CEREAL_SUPPORT
     template<class Archive>
     void serialize(Archive &ar) {
