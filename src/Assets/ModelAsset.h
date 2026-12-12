@@ -28,6 +28,8 @@
 #include "../Utils/GLMConverter.h"
 #include "BoneNode.h"
 #include "Animations/AnimationInterface.h"
+#include "Metadata/ClipBoundsEntry.h"
+#include "Metadata/AnimationSectionsEntry.h"
 
 class AnimationAssimp;
 
@@ -43,40 +45,13 @@ private:
     void loadCPUPart() override;
     void loadGPUPart() override;
 
-    struct AnimationSection {
-        std::string baseAnimationName;
-        std::string animationName;
-        float startTime;
-        float endTime;
-
-        AnimationSection(const std::string &sourceAnimationName, const std::string &animationName,
-                         float startTime, float endTime) : baseAnimationName(
-                sourceAnimationName), animationName(animationName), startTime(startTime), endTime(endTime) {}
-        //cereal uses
-        AnimationSection() : startTime(0), endTime(0){}
-        template<class Archive>
-        void serialize( Archive & ar ) {
-            ar( baseAnimationName, animationName, startTime, endTime);
-        }
-    };
 
     std::string name;
     std::string sourcePath;//what embedded textures are keyed by, a limonmodel keeps its source's so the stored materials still find them
     bool flipX = false, flipY = false, flipZ = false;
     bool reverseWinding = false;
 
-public:
-    //every pose of one clip fits in these, at model scale 1 and before centerOffset. The box is hull geometry only:
-    //bullet's margin is absolute, the reader adds it after scaling. Bone ranges are the origin of the bone's own frame
-    struct ClipBounds {
-        glm::vec3 aabbMin = glm::vec3(0.0f);
-        glm::vec3 aabbMax = glm::vec3(0.0f);
-        std::vector<glm::vec3> boneMin;//per bone ID
-        std::vector<glm::vec3> boneMax;
-    };
-private:
     std::map<std::string, std::shared_ptr<AnimationInterface>> animations;//shared for animation sections
-    std::unordered_map<const AnimationKeys *, ClipBounds> clipBounds;//both names of a clip and its sections share one keys object
     //the same animations by the hash of their name, built at load. A section saved under a taken name only replaces the value, the iterator stays
     std::unordered_map<uint64_t, std::map<std::string, std::shared_ptr<AnimationInterface>>::const_iterator> animationsByNameHash;
     std::vector<BoneNode> skeleton;//depth first, a node's index is its bone ID. Meshes look their bones up by name here while they are built
@@ -136,8 +111,12 @@ private:
                                         float blendFactor, std::vector<glm::mat4> &transforms) const;
 
     void writeBoneSlot(uint32_t boneID, const glm::mat4 &nodeFrame, std::vector<glm::mat4> &transforms) const;
-    //needs the hulls and the bound keys, so it runs last in a load
-    void bakeClipBounds();
+    //needs the hulls and the bound keys, so it runs last. ModelAssetBuilder bakes without the metadata file, its
+    //limonmodel stores the bounds with the keys
+    void loadOrBakeClipBounds(bool throughMetadataFile);
+    void bakeClip(const AnimationInterface &animation, const std::map<uint32_t, std::pair<glm::vec3, glm::vec3>> &hullCenterAndHalfExtents,
+                  ClipBounds &outBounds) const;
+    uint64_t hashClipBoundInputs(const std::map<uint32_t, std::pair<glm::vec3, glm::vec3>> &hullCenterAndHalfExtents) const;
     void setBindPose(std::vector<glm::mat4> &transforms) const;
 
     /**
@@ -234,7 +213,7 @@ public:
     //written before the archive and checked before it is read, so a file in another layout is refused instead of parsed.
     //Any change to what the file stores bumps the version, in any class it holds: MeshAsset, LodLadder, LevelPlan...
     static constexpr uint32_t LIMONMODEL_MAGIC = 0x4C444D4C;//"LMDL" in file order
-    static constexpr uint32_t LIMONMODEL_VERSION = 9;//2: embedded textures belong to the file itself, 4: materials keep the texture path the asset asked for, never the file a lookup found, 5: LOD steps judge filled openings, 6: bone hulls come from the vertex weights, the per bone vertex lists are gone, 7: LOD steps are sizes on screen with a switch distance factor, occluders baked from each level's own vertices, 8: a mesh judged alone may not fill an opening, LOD steps keep an error per mesh, 9: one flat skeleton with the skinning offsets on its nodes, meshes keep no skeleton of their own, an animation stores its keys at shared times, all channels of one time together
+    static constexpr uint32_t LIMONMODEL_VERSION = 10;//2: embedded textures belong to the file itself, 4: materials keep the texture path the asset asked for, never the file a lookup found, 5: LOD steps judge filled openings, 6: bone hulls come from the vertex weights, the per bone vertex lists are gone, 7: LOD steps are sizes on screen with a switch distance factor, occluders baked from each level's own vertices, 8: a mesh judged alone may not fill an opening, LOD steps keep an error per mesh, 9: one flat skeleton with the skinning offsets on its nodes, meshes keep no skeleton of their own, an animation stores its keys at shared times, all channels of one time together, 10: every clip stores the box and bone ranges its poses fit in
 
     //true for an asset loaded from a limonmodel, where the file itself is the store rather than a sidecar
     bool isConvertedAsset() const;

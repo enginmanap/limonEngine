@@ -1,8 +1,31 @@
 #include "AnimationKeys.h"
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <unordered_map>
 #include "AnimationNode.h"
+#include "limonAPI/util/HashUtil.h"
+
+uint64_t AnimationKeys::summaryHash() const {
+    glm::vec3 translateMin(std::numeric_limits<float>::max()), translateMax(std::numeric_limits<float>::lowest());
+    glm::vec3 scaleMin(std::numeric_limits<float>::max()), scaleMax(std::numeric_limits<float>::lowest());
+    glm::vec4 rotationMin(std::numeric_limits<float>::max()), rotationMax(std::numeric_limits<float>::lowest());
+    for (const ChannelKey &key : keys) {
+        translateMin = glm::min(translateMin, key.translate);
+        translateMax = glm::max(translateMax, key.translate);
+        scaleMin = glm::min(scaleMin, key.scale);
+        scaleMax = glm::max(scaleMax, key.scale);
+        const glm::vec4 rotation(key.rotation.x, key.rotation.y, key.rotation.z, key.rotation.w);
+        rotationMin = glm::min(rotationMin, rotation);
+        rotationMax = glm::max(rotationMax, rotation);
+    }
+    const float summary[] = {(float) channelNames.size(), (float) keyTimes.size(), keyTimes.front(), keyTimes.back(),
+                             translateMin.x, translateMin.y, translateMin.z, translateMax.x, translateMax.y, translateMax.z,
+                             scaleMin.x, scaleMin.y, scaleMin.z, scaleMax.x, scaleMax.y, scaleMax.z,
+                             rotationMin.x, rotationMin.y, rotationMin.z, rotationMin.w,
+                             rotationMax.x, rotationMax.y, rotationMax.z, rotationMax.w};
+    return hash(summary, sizeof(summary));
+}
 
 //the n-th copy of a time takes the track's n-th key there, its last one if it has fewer. A time with no key is sampled from the curve
 template<typename Value>

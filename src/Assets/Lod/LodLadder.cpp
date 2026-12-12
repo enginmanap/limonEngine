@@ -13,7 +13,9 @@
 #include <algorithm>
 #include <iostream>
 
-#include "LodMetadata.h"
+#include "../Metadata/LodCalibrationEntry.h"
+#include "../Metadata/LodOverridesEntry.h"
+#include "../Metadata/ModelMetadataFile.h"
 #include "limonAPI/Options.h"
 #include "limonAPI/util/HashUtil.h"
 
@@ -574,8 +576,11 @@ void LodLadder::build(const std::vector<MeshGeometry> &meshes, BuildMode buildMo
     //not moved still holds every outcome, so it never gets here
     uint64_t geometryHash = 0;
     if (!storeIsBinary && !isLadderComplete() && buildMode != BuildMode::FULL_RECALIBRATE) {
-        geometryHash = LodMetadata::hashGeometry(meshes);
-        LodMetadata::read(assetPath, flipAxes, settingsHash, geometryHash, cachedSteps);
+        geometryHash = LodCalibrationEntry::hashGeometry(meshes);
+        LodCalibrationEntry calibration(assetPath, settingsHash, geometryHash);
+        if (ModelMetadataFile::read(assetPath, flipAxes, calibration)) {
+            cachedSteps = calibration.getSteps();
+        }
     }
 
     //LOD_calibrate off means nothing new is made: a model uses what its sidecar or limonmodel holds, or the original
@@ -594,10 +599,18 @@ void LodLadder::build(const std::vector<MeshGeometry> &meshes, BuildMode buildMo
                   << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildStart).count()
                   << " ms" << std::endl;
         if (!storeIsBinary) {//a binary keeps its outcomes in its own steps, they reach disk when it is saved
-            if (geometryHash == 0) {
-                geometryHash = LodMetadata::hashGeometry(meshes);
+            if (steps.empty()) {
+                //an empty ladder is a failure to report, not a result to cache. Writing it would also make the next load
+                //re-measure and fail the same way in silence
+                std::cerr << "no LOD step could be built for " << assetPath << ", nothing cached" << std::endl;
+            } else {
+                if (geometryHash == 0) {
+                    geometryHash = LodCalibrationEntry::hashGeometry(meshes);
+                }
+                LodCalibrationEntry calibration(assetPath, settingsHash, geometryHash);
+                calibration.setSteps(steps);
+                ModelMetadataFile::write(assetPath, flipAxes, calibration);
             }
-            LodMetadata::write(assetPath, flipAxes, settingsHash, geometryHash, steps);
         }
     }
     builtSettingsHash = settingsHash;
@@ -621,14 +634,15 @@ void LodLadder::loadIntent() {
     if (storeIsBinary) {
         return;//the steps came with the archive
     }
-    std::vector<LodStep> overriddenSteps;
-    if (!LodMetadata::readOverrides(assetPath, flipAxes, overriddenSteps, switchDistanceFactor) ||
-        overriddenSteps.empty()) {
+    LodOverridesEntry overrides(assetPath);
+    const bool overridesRead = ModelMetadataFile::read(assetPath, flipAxes, overrides);
+    switchDistanceFactor = overrides.getSwitchDistanceFactor();//1 when there is no overrides variant
+    if (!overridesRead || overrides.getSteps().empty()) {
         return;
     }
     //the model owns its steps, so the project ones are replaced outright, step count included. Only the asked
     //half is stored there, the cache finds the outcomes by it
-    steps = overriddenSteps;
+    steps = overrides.getSteps();
     overridesPresent = true;
 }
 
@@ -636,8 +650,10 @@ bool LodLadder::saveIntent() {
     if (storeIsBinary || !unsavedChanges) {
         return true;
     }
-    if (!LodMetadata::writeOverrides(assetPath, flipAxes, overridesPresent ? steps : std::vector<LodStep>(),
-                                     switchDistanceFactor)) {
+    LodOverridesEntry overrides(assetPath);
+    overrides.setSteps(overridesPresent ? steps : std::vector<LodStep>());
+    overrides.setSwitchDistanceFactor(switchDistanceFactor);
+    if (!ModelMetadataFile::write(assetPath, flipAxes, overrides)) {
         return false;
     }
     unsavedChanges = false;

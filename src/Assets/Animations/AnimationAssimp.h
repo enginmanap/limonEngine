@@ -39,6 +39,11 @@ public:
         return keys;
     }
 
+    //for the owning ModelAsset to set the bounds
+    AnimationKeys &getKeys() {
+        return keys;
+    }
+
     void bindToSkeleton(const std::vector<BoneNode> &skeleton) override {
         keys.bindToSkeleton(skeleton);
     }

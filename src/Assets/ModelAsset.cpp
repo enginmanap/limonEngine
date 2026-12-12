@@ -16,7 +16,7 @@
 #ifdef CEREAL_SUPPORT
 #include <cereal/archives/binary.hpp>
 #endif
-#include "Lod/LodMetadata.h"
+#include "Metadata/ModelMetadataFile.h"
 #include "AssimpFileSystemIO.h"
 #include "../LimonFileSystem.h"
 #include "../Utils/GLMUtils.h"
@@ -181,7 +181,7 @@ void ModelAsset::loadCPUPart() {
     this->deserializeCustomizations();//sections need no binding, their base is bound. They index themselves
 
     buildPhysicsMeshes();
-    bakeClipBounds();
+    loadOrBakeClipBounds(true);
 }
 
 void ModelAsset::loadMixamoAnimations() {
@@ -362,16 +362,22 @@ void ModelAsset::loadConvertedCPUPart() {
     if (AssetManager::hasLoadFailed()) {
         return;
     }
+    if (isAnimated() && !bulletHullMap.empty()) {
+        for (const std::pair<const std::string, std::shared_ptr<AnimationInterface>> &animation : animations) {
+            const AnimationAssimp *clip = dynamic_cast<const AnimationAssimp *>(animation.second.get());
+            float timeOffset = 0.0f;
+            if (clip != nullptr && clip->getKeys(timeOffset).getBounds() == nullptr) {
+                AssetManager::failLoad(name + " clip " + animation.first + " has no stored bounds, the file is broken. Re-export it from its source model.");
+                return;
+            }
+        }
+    }
     customizationAfterSave = false;//older files stored it set, but the sections came from this file
     //the same path a source asset takes. The steps arrived with the file, so there is nothing to measure and
     //every mesh keeps the ranges it was deserialized with
     buildLodLevels(LodLadder::BuildMode::NORMAL);
     bindAnimationsToSkeleton();
     indexAnimations();
-    if (AssetManager::hasLoadFailed()) {
-        return;
-    }
-    bakeClipBounds();
 #else
     std::cerr << "Limon compiled without limonmodel support, " << name << " can't be loaded. Compile should define \"CEREAL_SUPPORT\". Exiting..." << std::endl;
     exit(-1);
@@ -1067,15 +1073,37 @@ void ModelAsset::writeBoneSlot(uint32_t boneID, const glm::mat4 &nodeFrame, std:
     }
 }
 
-void ModelAsset::bakeClipBounds() {
-    clipBounds.clear();
+//counts and extremes in a fixed size, like AnimationKeys::summaryHash: an edit that keeps all of them is missed
+uint64_t ModelAsset::hashClipBoundInputs(const std::map<uint32_t, std::pair<glm::vec3, glm::vec3>> &hullCenterAndHalfExtents) const {
+    static const float CLIP_BOUNDS_BAKE_VERSION = 1.0f;//bump when the bake itself changes, so stored bounds are baked again
+    glm::vec3 offsetMin(std::numeric_limits<float>::max()), offsetMax(std::numeric_limits<float>::lowest());
+    glm::vec3 restMin(std::numeric_limits<float>::max()), restMax(std::numeric_limits<float>::lowest());
+    float skinnedCount = 0.0f;
+    for (const BoneNode &boneNode : skeleton) {
+        offsetMin = glm::min(offsetMin, glm::vec3(boneNode.offset[3]));
+        offsetMax = glm::max(offsetMax, glm::vec3(boneNode.offset[3]));
+        restMin = glm::min(restMin, glm::vec3(boneNode.transformation[3]));
+        restMax = glm::max(restMax, glm::vec3(boneNode.transformation[3]));
+        skinnedCount += boneNode.skinned ? 1.0f : 0.0f;
+    }
+    glm::vec3 hullMin(std::numeric_limits<float>::max()), hullMax(std::numeric_limits<float>::lowest());
+    float pointCount = 0.0f;
+    for (const std::pair<const uint32_t, std::pair<glm::vec3, glm::vec3>> &hullBox : hullCenterAndHalfExtents) {
+        hullMin = glm::min(hullMin, hullBox.second.first - hullBox.second.second);
+        hullMax = glm::max(hullMax, hullBox.second.first + hullBox.second.second);
+        pointCount += (float) bulletHullMap.at(hullBox.first)->getNumPoints();
+    }
+    const float summary[] = {CLIP_BOUNDS_BAKE_VERSION, (float) skeleton.size(), skinnedCount,
+                             (float) hullCenterAndHalfExtents.size(), pointCount,
+                             offsetMin.x, offsetMin.y, offsetMin.z, offsetMax.x, offsetMax.y, offsetMax.z,
+                             restMin.x, restMin.y, restMin.z, restMax.x, restMax.y, restMax.z,
+                             hullMin.x, hullMin.y, hullMin.z, hullMax.x, hullMax.y, hullMax.z};
+    return hash(summary, sizeof(summary));
+}
+
+void ModelAsset::loadOrBakeClipBounds(bool throughMetadataFile) {
     if (!isAnimated() || bulletHullMap.empty()) {
         return;
-    }
-    std::vector<glm::mat4> transforms(skeleton.size());
-    std::vector<glm::mat4> inverseBindOffsets(skeleton.size());
-    for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
-        inverseBindOffsets[boneID] = glm::inverse(skeleton[boneID].offset);
     }
     //from the points, bullet's own boxes carry the margin twice and it doesn't scale with the model
     std::map<uint32_t, std::pair<glm::vec3, glm::vec3>> hullCenterAndHalfExtents;
@@ -1089,55 +1117,90 @@ void ModelAsset::bakeClipBounds() {
         }
         hullCenterAndHalfExtents[boneHull.first] = std::make_pair((pointMin + pointMax) * 0.5f, (pointMax - pointMin) * 0.5f);
     }
+    const uint64_t inputsHash = hashClipBoundInputs(hullCenterAndHalfExtents);
+    ClipBoundsEntry storedEntry(inputsHash);
+    if (throughMetadataFile) {
+        ModelMetadataFile::read(name, getFlipAxes(), storedEntry);
+    }
+
+    std::vector<std::pair<uint64_t, const ClipBounds *>> clipsToStore;
+    uint32_t bakedCount = 0;
+    std::chrono::steady_clock::time_point bakeStart = std::chrono::steady_clock::now();
     for (const std::pair<const std::string, std::shared_ptr<AnimationInterface>> &animation : animations) {
-        if (dynamic_cast<const AnimationAssimpSection *>(animation.second.get()) != nullptr) {
-            continue;//plays its base's keys, baking only its own span would leave the base's bound short
-        }
-        float timeOffset = 0.0f;
-        const AnimationKeys &keys = getBoundKeys(*animation.second, timeOffset);
-        if (clipBounds.find(&keys) != clipBounds.end()) {
+        //a section plays its base's keys, and a clip is here once per name, so each keys object is done once
+        AnimationAssimp *clip = dynamic_cast<AnimationAssimp *>(animation.second.get());
+        if (clip == nullptr || clip->getKeys().getBounds() != nullptr) {
             continue;
         }
-        ClipBounds &bounds = clipBounds[&keys];
-        bounds.aabbMin = glm::vec3(std::numeric_limits<float>::max());
-        bounds.aabbMax = glm::vec3(std::numeric_limits<float>::lowest());
-        bounds.boneMin.assign(skeleton.size(), glm::vec3(std::numeric_limits<float>::max()));
-        bounds.boneMax.assign(skeleton.size(), glm::vec3(std::numeric_limits<float>::lowest()));
-
-        const float ticksPerSecond = animation.second->getTicksPerSecond() != 0 ? animation.second->getTicksPerSecond() : (float) TICK_PER_SECOND;
-        const float stepInTicks = ticksPerSecond / (float) TICK_PER_SECOND;//one game tick of clip time, whatever speed it plays at
-        const float duration = animation.second->getDuration();
-        const uint32_t stepCount = (uint32_t) std::ceil(duration / stepInTicks);
-        for (uint32_t stepIndex = 0; stepIndex <= stepCount; ++stepIndex) {
-            traverseAndSetTransform(*animation.second, std::min(stepIndex * stepInTicks, duration), transforms);
-            for (const std::pair<const uint32_t, std::pair<glm::vec3, glm::vec3>> &hullBox : hullCenterAndHalfExtents) {
-                //split like Model::poseBoneHull: the scale goes on the hull, the rest is rigid. Before centerOffset
-                const glm::mat4 &skinMatrix = transforms[hullBox.first];
-                const glm::vec3 boneScale(glm::length(glm::vec3(skinMatrix[0])), glm::length(glm::vec3(skinMatrix[1])), glm::length(glm::vec3(skinMatrix[2])));
-                const glm::mat3 rotation(glm::vec3(skinMatrix[0]) / boneScale.x, glm::vec3(skinMatrix[1]) / boneScale.y, glm::vec3(skinMatrix[2]) / boneScale.z);
-                const glm::mat3 absoluteRotation(glm::abs(rotation[0]), glm::abs(rotation[1]), glm::abs(rotation[2]));
-                const glm::vec3 center = rotation * (boneScale * hullBox.second.first) + glm::vec3(skinMatrix[3]);
-                const glm::vec3 halfExtents = absoluteRotation * (boneScale * hullBox.second.second);
-                bounds.aabbMin = glm::min(bounds.aabbMin, center - halfExtents);
-                bounds.aabbMax = glm::max(bounds.aabbMax, center + halfExtents);
-            }
-            for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
-                const glm::vec3 boneOrigin = glm::vec3((transforms[boneID] * inverseBindOffsets[boneID])[3]);
-                bounds.boneMin[boneID] = glm::min(bounds.boneMin[boneID], boneOrigin);
-                bounds.boneMax[boneID] = glm::max(bounds.boneMax[boneID], boneOrigin);
-            }
+        AnimationKeys &keys = clip->getKeys();
+        const uint64_t keysHash = keys.summaryHash();
+        std::unordered_map<uint64_t, ClipBounds>::const_iterator stored = storedEntry.getReadBounds().find(keysHash);
+        if (stored != storedEntry.getReadBounds().end() && stored->second.boneMin.size() == skeleton.size()) {
+            keys.setBounds(stored->second);
+        } else {
+            ClipBounds bounds;
+            bakeClip(*clip, hullCenterAndHalfExtents, bounds);
+            keys.setBounds(bounds);
+            bakedCount++;
+        }
+        clipsToStore.emplace_back(keysHash, keys.getBounds());
+    }
+    if (bakedCount > 0) {
+        //only when it actually ran, so a cached load stays quiet and the first load shows what it cost
+        std::cout << "baked bounds of " << bakedCount << " clips for " << name << " in "
+                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bakeStart).count() << " ms" << std::endl;
+        if (throughMetadataFile) {
+            ClipBoundsEntry entryToStore(inputsHash);
+            entryToStore.setBoundsToWrite(clipsToStore);
+            ModelMetadataFile::write(name, getFlipAxes(), entryToStore);
         }
     }
 }
 
-const ModelAsset::ClipBounds *ModelAsset::getClipBounds(uint64_t animationNameHash) const {
+void ModelAsset::bakeClip(const AnimationInterface &animation, const std::map<uint32_t, std::pair<glm::vec3, glm::vec3>> &hullCenterAndHalfExtents,
+                          ClipBounds &outBounds) const {
+    std::vector<glm::mat4> transforms(skeleton.size());
+    std::vector<glm::mat4> inverseBindOffsets(skeleton.size());
+    for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+        inverseBindOffsets[boneID] = glm::inverse(skeleton[boneID].offset);
+    }
+    outBounds.aabbMin = glm::vec3(std::numeric_limits<float>::max());
+    outBounds.aabbMax = glm::vec3(std::numeric_limits<float>::lowest());
+    outBounds.boneMin.assign(skeleton.size(), glm::vec3(std::numeric_limits<float>::max()));
+    outBounds.boneMax.assign(skeleton.size(), glm::vec3(std::numeric_limits<float>::lowest()));
+
+    const float ticksPerSecond = animation.getTicksPerSecond() != 0 ? animation.getTicksPerSecond() : (float) TICK_PER_SECOND;
+    const float stepInTicks = ticksPerSecond / (float) TICK_PER_SECOND;//one game tick of clip time, whatever speed it plays at
+    const float duration = animation.getDuration();
+    const uint32_t stepCount = (uint32_t) std::ceil(duration / stepInTicks);
+    for (uint32_t stepIndex = 0; stepIndex <= stepCount; ++stepIndex) {
+        traverseAndSetTransform(animation, std::min(stepIndex * stepInTicks, duration), transforms);
+        for (const std::pair<const uint32_t, std::pair<glm::vec3, glm::vec3>> &hullBox : hullCenterAndHalfExtents) {
+            //split like Model::poseBoneHull: the scale goes on the hull, the rest is rigid. Before centerOffset
+            const glm::mat4 &skinMatrix = transforms[hullBox.first];
+            const glm::vec3 boneScale(glm::length(glm::vec3(skinMatrix[0])), glm::length(glm::vec3(skinMatrix[1])), glm::length(glm::vec3(skinMatrix[2])));
+            const glm::mat3 rotation(glm::vec3(skinMatrix[0]) / boneScale.x, glm::vec3(skinMatrix[1]) / boneScale.y, glm::vec3(skinMatrix[2]) / boneScale.z);
+            const glm::mat3 absoluteRotation(glm::abs(rotation[0]), glm::abs(rotation[1]), glm::abs(rotation[2]));
+            const glm::vec3 center = rotation * (boneScale * hullBox.second.first) + glm::vec3(skinMatrix[3]);
+            const glm::vec3 halfExtents = absoluteRotation * (boneScale * hullBox.second.second);
+            outBounds.aabbMin = glm::min(outBounds.aabbMin, center - halfExtents);
+            outBounds.aabbMax = glm::max(outBounds.aabbMax, center + halfExtents);
+        }
+        for (uint32_t boneID = 0; boneID < skeleton.size(); ++boneID) {
+            const glm::vec3 boneOrigin = glm::vec3((transforms[boneID] * inverseBindOffsets[boneID])[3]);
+            outBounds.boneMin[boneID] = glm::min(outBounds.boneMin[boneID], boneOrigin);
+            outBounds.boneMax[boneID] = glm::max(outBounds.boneMax[boneID], boneOrigin);
+        }
+    }
+}
+
+const ClipBounds *ModelAsset::getClipBounds(uint64_t animationNameHash) const {
     const AnimationInterface *animation = findAnimation(animationNameHash);
     if (animation == nullptr) {
         return nullptr;
     }
     float timeOffset = 0.0f;
-    std::unordered_map<const AnimationKeys *, ClipBounds>::const_iterator found = clipBounds.find(&animation->getKeys(timeOffset));
-    return found != clipBounds.end() ? &found->second : nullptr;
+    return animation->getKeys(timeOffset).getBounds();
 }
 
 void ModelAsset::setBindPose(std::vector<glm::mat4> &transforms) const {
@@ -1245,50 +1308,9 @@ bool ModelAsset::serializeCustomizations() {
     if(!customizationAfterSave) {
         return true;//nothing changed since the last save
     }
-    //the LOD calibration and the overrides live in the same file, writing a fresh document would drop both
-    const std::lock_guard<std::mutex> lock(LodMetadata::getFileMutex());
-    std::string customizationPath = name + ".limon";
-    tinyxml2::XMLDocument customizationDocument;
-    tinyxml2::XMLElement * rootNode = nullptr;
-    if (LimonFileSystem::loadXML(customizationPath, customizationDocument) == tinyxml2::XML_SUCCESS) {
-        rootNode = customizationDocument.FirstChildElement("ModelCustomizations");
-    }
-    if (rootNode == nullptr) {
-        customizationDocument.Clear();
-        rootNode = customizationDocument.NewElement("ModelCustomizations");
-        customizationDocument.InsertFirstChild(rootNode);
-    }
-    tinyxml2::XMLElement * previousAnimationsNode = rootNode->FirstChildElement("Animation");
-    if (previousAnimationsNode != nullptr) {
-        rootNode->DeleteChild(previousAnimationsNode);
-    }
-
-    tinyxml2::XMLElement * animationsSectionsNode = customizationDocument.NewElement("Animation");
-    rootNode->InsertEndChild(animationsSectionsNode);
-    for(auto it=this->animationSections.begin(); it != this->animationSections.end(); ++it) {
-        tinyxml2::XMLElement *sectionElement = customizationDocument.NewElement("Section");
-        animationsSectionsNode->InsertEndChild(sectionElement);
-
-        tinyxml2::XMLElement *currentElement = customizationDocument.NewElement("BaseName");
-        currentElement->SetText(it->baseAnimationName.c_str());
-        sectionElement->InsertEndChild(currentElement);
-
-        currentElement = customizationDocument.NewElement("Name");
-        currentElement->SetText(it->animationName.c_str());
-        sectionElement->InsertEndChild(currentElement);
-
-        currentElement = customizationDocument.NewElement("StartTime");
-        currentElement->SetText(std::to_string(it->startTime).c_str());
-        sectionElement->InsertEndChild(currentElement);
-
-        currentElement = customizationDocument.NewElement("EndTime");
-        currentElement->SetText(std::to_string(it->endTime).c_str());
-        sectionElement->InsertEndChild(currentElement);
-    }
-
-    tinyxml2::XMLError eResult = customizationDocument.SaveFile(customizationPath.c_str());
-    if(eResult != tinyxml2::XML_SUCCESS) {
-        std::cerr << "ERROR saving model customization: " << eResult << std::endl;
+    AnimationSectionsEntry entryToStore(name);
+    entryToStore.setSections(animationSections);
+    if (!ModelMetadataFile::write(name, getFlipAxes(), entryToStore)) {
         return false;
     }
     customizationAfterSave = false;
@@ -1296,67 +1318,16 @@ bool ModelAsset::serializeCustomizations() {
 }
 
 void ModelAsset::deserializeCustomizations() {
-    tinyxml2::XMLDocument xmlDoc;
-    tinyxml2::XMLError eResult = LimonFileSystem::loadXML(name + ".limon", xmlDoc);
-    if (eResult != tinyxml2::XML_SUCCESS) {
-        if(eResult == tinyxml2::XML_ERROR_FILE_NOT_FOUND) {
-            //if no customization, this happens.
-            return;
-        } else {
-            std::cerr << "Error loading XML " << (name + ".limon") << ": " << tinyxml2::XMLDocument::ErrorIDToName(eResult) << ". Customizations not loaded." << std::endl;
+    AnimationSectionsEntry storedEntry(name);
+    if (!ModelMetadataFile::read(name, getFlipAxes(), storedEntry)) {
+        return;//a model with no sections of its own, which is normal
+    }
+    for (const AnimationSection &section : storedEntry.getSections()) {
+        this->addAnimationAsSubSequence(section.baseAnimationName, section.animationName, section.startTime, section.endTime);
+        if (AssetManager::hasLoadFailed()) {
             return;
         }
     }
-
-    tinyxml2::XMLNode * rootNode = xmlDoc.FirstChild();
-    if (rootNode == nullptr) {
-        std::cerr << "customization xml " << (name + ".limon") << " is not a valid XML." << std::endl;
-        return;
-    }
-
-    tinyxml2::XMLElement* animationsNode =  rootNode->FirstChildElement("Animation");
-    if (animationsNode == nullptr) {
-        return;//a metadata file that only carries LOD calibration is normal, there is nothing to read here
-    }
-    tinyxml2::XMLElement* sectionNode =  animationsNode->FirstChildElement("Section");
-
-    while(sectionNode != nullptr) {
-        tinyxml2::XMLElement* baseNameNode = sectionNode->FirstChildElement("BaseName");
-        if(baseNameNode == nullptr) {
-            std::cerr << "Animation section without a base animation name can't be read. Animation loading not possible, skipping" << std::endl;
-        } else {
-            std::string baseName = baseNameNode->GetText();
-
-            tinyxml2::XMLElement *animationNameNode = sectionNode->FirstChildElement("Name");
-            if (animationNameNode == nullptr) {
-                std::cerr << "Animation section name can't be read. Animation loading not possible, skipping"  << std::endl;
-            } else {
-                std::string animationSectionName = animationNameNode->GetText();
-                tinyxml2::XMLElement *startTimeNode = sectionNode->FirstChildElement("StartTime");
-                if (startTimeNode == nullptr) {
-                    std::cerr << "Animation section start time can't be read. Animation loading not possible, skipping"  << std::endl;
-                } else {
-                    float startTime = std::stof(startTimeNode->GetText());
-
-                    tinyxml2::XMLElement *endTimeNode = sectionNode->FirstChildElement("EndTime");
-                    if (endTimeNode == nullptr) {
-                        std::cerr << "Animation section end timecan't be read. Animation loading not possible, skipping"  << std::endl;
-                    } else {
-                        float endTime = std::stof(endTimeNode->GetText());
-                        this->addAnimationAsSubSequence(baseName, animationSectionName, startTime, endTime);
-                        if (AssetManager::hasLoadFailed()) {
-                            return;
-                        }
-                    }
-                }
-            }
-        }
-        sectionNode = sectionNode->NextSiblingElement("Section");
-    } // end of while (Section)
-
-
-
-
 }
 
 int32_t ModelAsset::buildEditorBoneTree(int32_t selectedBoneNodeID, bool followSelection) {

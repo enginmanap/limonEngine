@@ -13,6 +13,7 @@
 #endif
 
 #include "../BoneNode.h"
+#include "../Metadata/ClipBoundsEntry.h"
 
 struct AnimationNode;
 
@@ -44,6 +45,7 @@ private:
     std::vector<float> keyTimes;//ascending, never empty. A time repeats where a track steps, findInterval never lands between the copies
     std::vector<ChannelKey> keys;//keyTimes.size() blocks of channelNames.size()
     std::vector<int32_t> channelOfBone;//per bone ID, -1 where nothing moves it. Not stored, bindToSkeleton fills it
+    ClipBounds bounds;//no bones until the owning ModelAsset bakes or loads them
 
 public:
     AnimationKeys() = default;
@@ -59,6 +61,19 @@ public:
     }
 
     KeyInterval findInterval(float timeInTicks) const;
+
+    //counts, end times and the extremes of every component, so a changed clip is told apart without hashing every key.
+    //An edit that keeps all of those is missed
+    uint64_t summaryHash() const;
+
+    //nullptr until set
+    const ClipBounds *getBounds() const {
+        return bounds.boneMin.empty() ? nullptr : &bounds;
+    }
+
+    void setBounds(const ClipBounds &newBounds) {
+        bounds = newBounds;
+    }
 
     //false where nothing moves the bone, the caller keeps its bind transform then. Only for keys bound to the caller's skeleton
     bool sample(const KeyInterval &interval, uint32_t boneID, glm::vec3 &translate, glm::vec3 &scale, glm::quat &rotation) const {
@@ -82,7 +97,7 @@ public:
 #ifdef CEREAL_SUPPORT
     template<class Archive>
     void serialize(Archive &ar) {
-        ar(channelNames, keyTimes, keys);
+        ar(channelNames, keyTimes, keys, bounds);
     }
 #endif
 };

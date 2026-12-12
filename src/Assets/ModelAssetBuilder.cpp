@@ -109,6 +109,9 @@ std::unique_ptr<ModelAsset> ModelAssetBuilder::buildAnimationGroup(AssetManager 
     accumulateBindPoseBounds(*asset, scene, groupRoot, belowRootRest, groupMeshes);
     asset->centerOffset = (asset->boundingBoxMin + asset->boundingBoxMax) / 2.0f;
     asset->buildPhysicsMeshes();
+    //the limonmodel stores the bounds and never bakes them. Binding writes nothing the file keeps
+    asset->bindAnimationsToSkeleton();
+    asset->loadOrBakeClipBounds(false);
     return asset;
 }
 

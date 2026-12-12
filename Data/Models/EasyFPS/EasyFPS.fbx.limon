@@ -1,52 +1,14 @@
 <ModelCustomizations>
-    <Animation>
-        <Section>
-            <BaseName>MainCharacterSkillet|MainAnimation</BaseName>
-            <Name>Idle</Name>
-            <StartTime>0.000000</StartTime>
-            <EndTime>450.000000</EndTime>
-        </Section>
-        <Section>
-            <BaseName>MainCharacterSkillet|MainAnimation</BaseName>
-            <Name>AimPose</Name>
-            <StartTime>0.000000</StartTime>
-            <EndTime>1.000000</EndTime>
-        </Section>
-        <Section>
-            <BaseName>MainCharacterSkillet|MainAnimation</BaseName>
-            <Name>Walk</Name>
-            <StartTime>455.000000</StartTime>
-            <EndTime>534.000000</EndTime>
-        </Section>
-        <Section>
-            <BaseName>MainCharacterSkillet|MainAnimation</BaseName>
-            <Name>Run</Name>
-            <StartTime>541.000000</StartTime>
-            <EndTime>560.000000</EndTime>
-        </Section>
-        <Section>
-            <BaseName>MainCharacterSkillet|MainAnimation</BaseName>
-            <Name>Reload</Name>
-            <StartTime>566.000000</StartTime>
-            <EndTime>655.000000</EndTime>
-        </Section>
-        <Section>
-            <BaseName>MainCharacterSkillet|MainAnimation</BaseName>
-            <Name>Melee</Name>
-            <StartTime>656.000000</StartTime>
-            <EndTime>683.000000</EndTime>
-        </Section>
-        <Section>
-            <BaseName>MainCharacterSkillet|MainAnimation</BaseName>
-            <Name>GunTakeOut</Name>
-            <StartTime>1112.000000</StartTime>
-            <EndTime>1137.000000</EndTime>
-        </Section>
-        <Section>
-            <BaseName>MainCharacterSkillet|MainAnimation</BaseName>
-            <Name>Shoot</Name>
-            <StartTime>1138.000000</StartTime>
-            <EndTime>1147.000000</EndTime>
-        </Section>
-    </Animation>
+    <AnimationSections schemaVersion="1">
+        <Variant flip="">
+            <Section baseName="MainCharacterSkillet|MainAnimation" name="Idle" startTime="0" endTime="450"/>
+            <Section baseName="MainCharacterSkillet|MainAnimation" name="AimPose" startTime="0" endTime="1"/>
+            <Section baseName="MainCharacterSkillet|MainAnimation" name="Walk" startTime="455" endTime="534"/>
+            <Section baseName="MainCharacterSkillet|MainAnimation" name="Run" startTime="541" endTime="560"/>
+            <Section baseName="MainCharacterSkillet|MainAnimation" name="Reload" startTime="566" endTime="655"/>
+            <Section baseName="MainCharacterSkillet|MainAnimation" name="Melee" startTime="656" endTime="683"/>
+            <Section baseName="MainCharacterSkillet|MainAnimation" name="GunTakeOut" startTime="1112" endTime="1137"/>
+            <Section baseName="MainCharacterSkillet|MainAnimation" name="Shoot" startTime="1138" endTime="1147"/>
+        </Variant>
+    </AnimationSections>
 </ModelCustomizations>
