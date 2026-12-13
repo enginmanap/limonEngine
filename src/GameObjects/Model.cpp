@@ -301,7 +301,7 @@ void Model::copyTagEditsFrom(const Model &otherModel) {
 
 void Model::setupForTime(uint32_t time) {
     advanceAnimationClock(time);
-    evaluatePose();
+    posePhysicsBody();
 }
 
 void Model::advanceAnimationClock(uint32_t time) {
@@ -319,7 +319,7 @@ void Model::advanceAnimationClock(uint32_t time) {
         } else {
             animationLastFramePlayed = cullingEntry->modelAsset->isAnimationFinished(animationNameHash, animationTime, animationLooped);
         }
-        posePending = true;
+        poseState = PoseState::STALE;
     }
     lastSetupTime = time;
 }
@@ -373,7 +373,7 @@ bool Model::connectToPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld, int co
 bool Model::isPoseCurrent() const {
     for (const Model *model = this; model != nullptr;
          model = model->parentBoneID != -1 ? dynamic_cast<const Model *>(model->parentObject) : nullptr) {
-        if (model->posePending) {
+        if (model->poseState != PoseState::CURRENT) {
             return false;
         }
     }
@@ -472,7 +472,7 @@ bool Model::computeAnimationGhostBox(const glm::vec3 &poseMin, const glm::vec3 &
         if (clipBounds == nullptr) {
             return false;
         }
-        //the frame a bone attachment pivots on. evaluatePose gives centerOffset to hull and unskinned bones only
+        //the frame a bone attachment pivots on. poseBones gives centerOffset to hull and unskinned bones only
         glm::mat4 boneSpaceToWorld = parentModel->transformation.getWorldTransform();
         if (parentModel->boneIdCompoundChildMap.count((uint32_t) parentBoneID) != 0 ||
             std::find(parentModel->unskinnedBoneIDs.begin(), parentModel->unskinnedBoneIDs.end(), (uint32_t) parentBoneID) != parentModel->unskinnedBoneIDs.end()) {
@@ -505,13 +505,63 @@ bool Model::computeAnimationGhostBox(const glm::vec3 &poseMin, const glm::vec3 &
     return true;
 }
 
-void Model::evaluatePose() {
+bool Model::hangsFromAnimatedBone() const {
+    const Model* boneParentModel = parentBoneID != -1 ? dynamic_cast<const Model*>(parentObject) : nullptr;
+    return boneParentModel != nullptr && boneParentModel->isAnimated();
+}
+
+void Model::posePhysicsBody() {
+    Model* boneParentModel = parentBoneID != -1 ? dynamic_cast<Model*>(parentObject) : nullptr;
+    if (boneParentModel != nullptr) {
+        boneParentModel->posePhysicsBody();//writes this body too when its own changes
+    }
+    poseBones();
+    if (poseState == PoseState::BONES_CURRENT) {
+        writeOwnHulls();
+        writeAttachmentBodies();
+    }
+    if (hangsFromAnimatedBone()) {
+        PhysicalRenderable::updatePhysicsFromTransform();//an API or editor move of this one reaches its body only here
+    }
+}
+
+void Model::writeOwnHulls() {
+    if (poseState != PoseState::BONES_CURRENT) {
+        return;
+    }
+    //poseBones keeps the bones with centerOffset in, bullet wants the skinning matrix itself
+    const glm::mat4 withoutCenterOffset = glm::translate(glm::mat4(1.0f), -centerOffset);
+    for (const std::pair<const uint32_t, uint32_t>& boneChild : boneIdCompoundChildMap) {
+        if (boneChild.first >= boneTransforms.size()) {
+            continue;
+        }
+        poseBoneHull(compoundShape, boneChild.second, withoutCenterOffset * boneTransforms[boneChild.first]);
+    }
+    compoundShape->recalculateLocalAabb();
+    updateAABB();
+    poseState = PoseState::CURRENT;
+}
+
+void Model::writeAttachmentBodies() {
+    for (Attachable* child : children) {
+        Model* childModel = dynamic_cast<Model*>(child);
+        if (childModel == nullptr || childModel->parentBoneID == -1) {
+            continue;
+        }
+        childModel->PhysicalRenderable::updatePhysicsFromTransform();
+        childModel->poseBones();
+        childModel->writeOwnHulls();
+        childModel->writeAttachmentBodies();
+    }
+}
+
+void Model::poseBones() {
     // we might need to evaluate a pose, if an attachment to a bone exists. In that case, parent pose needs to be updated for child to actually follow
     Model* boneParentModel = parentBoneID != -1 ? dynamic_cast<Model*>(parentObject) : nullptr;
     if(boneParentModel != nullptr) {
-        boneParentModel->evaluatePose();
+        boneParentModel->poseBones();
     }
-    if(posePending) {
+    if(poseState == PoseState::STALE) {
         if(animationBlend) {
             float blendFactor = std::min(1.0f, (float)animationTime / (float)animationBlendTime);
             if ((animationNameOldHash == 0) != (animationNameHash == 0)) {
@@ -523,22 +573,21 @@ void Model::evaluatePose() {
         } else {
             cullingEntry->modelAsset->getTransform(animationNameHash, animationTime, animationLooped, boneTransforms);
         }
-        //written even while disconnected, reconnecting would otherwise bring back the bind pose shape
         for (const std::pair<const uint32_t, uint32_t>& boneChild : boneIdCompoundChildMap) {
             if (boneChild.first >= boneTransforms.size()) {
                 continue;
             }
-            poseBoneHull(compoundShape, boneChild.second, boneTransforms[boneChild.first]);
             boneTransforms[boneChild.first] = centerOffsetMatrix * boneTransforms[boneChild.first];
         }
         for (uint32_t boneID : unskinnedBoneIDs) {
             boneTransforms[boneID] = centerOffsetMatrix * boneTransforms[boneID];//like the hull bones above, or a bone attachment pivots off by centerOffset
         }
-        compoundShape->recalculateLocalAabb();
-        updateAABB();
-        posePending = false;
+        poseState = PoseState::BONES_CURRENT;
+        placeAttachments();
     }
+}
 
+void Model::placeAttachments() {
     for (auto boneIterator = exposedBoneTransforms.begin();
          boneIterator != exposedBoneTransforms.end(); ++boneIterator) {
         glm::vec3 temp1;//these are not used
@@ -1642,8 +1691,8 @@ Model::Model(const Model &otherModel, uint32_t objectID, CullingEntry* cullingEn
     this->animationTimeScale = otherModel.animationTimeScale;
     this->lastSetupTime = otherModel.lastSetupTime;
     if (isAnimated()) {
-        posePending = true;
-        evaluatePose();//same as setAnimation, the constructor above left the body in the bind pose
+        poseState = PoseState::STALE;
+        posePhysicsBody();//same as setAnimation, the constructor above left the body in the bind pose
     }
 
     this->temporary = otherModel.temporary;

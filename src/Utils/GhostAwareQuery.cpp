@@ -82,7 +82,7 @@ static btRigidBody *poseMaskedBody(const btBroadphaseProxy *ghostProxy, int coll
     if (bodyProxy == nullptr || bodyProxy->m_collisionFilterMask != 0 || (bodyProxy->m_collisionFilterGroup & collisionFilterMask) == 0) {
         return nullptr;
     }
-    model->evaluatePose();
+    model->posePhysicsBody();
     return body;
 }
 

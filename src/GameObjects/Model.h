@@ -59,7 +59,9 @@ private:
     uint64_t animationBlendTime = 1000;
 
     bool animationLastFramePlayed = false;
-    bool posePending = false;
+    //drawing poses only the bones, the collision body stays at the older moment until physics needs it
+    enum class PoseState : uint8_t { CURRENT, BONES_CURRENT, STALE };
+    PoseState poseState = PoseState::CURRENT;
     uint32_t lastSetupTime = 0;
     float animationTimeScale = 1.0f;
     std::string name;
@@ -108,6 +110,12 @@ private:
     static void poseBoneHull(btCompoundShape *compoundShape, int childIndex, const glm::mat4 &skinningMatrix);
     void updateAnimationGhostPresence();
     bool isGhostTouched(bool byAwakeOnly) const;
+    //such a model never writes its own body when it moves, its parent's posePhysicsBody does
+    bool hangsFromAnimatedBone() const;
+    void placeAttachments();
+    //written even while disconnected, reconnecting would otherwise bring back an old shape
+    void writeOwnHulls();
+    void writeAttachmentBodies();
     //false without clip bounds, the pose box stands then
     bool computeAnimationGhostBox(const glm::vec3 &poseMin, const glm::vec3 &poseMax, glm::vec3 &outMin, glm::vec3 &outMax) const;
 
@@ -224,8 +232,16 @@ public:
     }
 
     void transformChangeCallback() {
-        PhysicalRenderable::updatePhysicsFromTransform();
+        if (!hangsFromAnimatedBone()) {
+            PhysicalRenderable::updatePhysicsFromTransform();
+        }
         markTransformChanged();
+        if (!exposedBoneTransforms.empty()) {
+            placeAttachments();//a skipped model moving would leave them behind otherwise
+            if (poseState == PoseState::CURRENT) {
+                writeAttachmentBodies();
+            }
+        }
     }
 
     void onTransformUpdated() noexcept override {
@@ -263,8 +279,14 @@ public:
 
     // A limited version of setup for time, doesn't calculate the bone transforms but determines if animation finished
     void advanceAnimationClock(uint32_t time);
-    // Actually updates bones and collision shapes, and AABB. If Model actually needed, either physics, attachments or because visible.
-    void evaluatePose();
+    //bones for the current clock and the transforms of what hangs from them. Enough for drawing, physics never sees it
+    void poseBones();
+    //poseBones, then the collision shape, the box and the bodies of what hangs from the bones. Only gameplay asks for it
+    void posePhysicsBody();
+
+    bool isBlending() const {
+        return animationBlend;
+    }
 
     //false while this model or one up its bone chain shows an older moment than its clock
     bool isPoseCurrent() const;
@@ -286,8 +308,8 @@ public:
         this->animationLooped = looped;
         this->animationLastFramePlayed = false;
         if (isAnimated()) {
-            posePending = true;
-            evaluatePose();//the ghost is set from the clip, the body would keep the old clip's pose until the next tick
+            poseState = PoseState::STALE;
+            posePhysicsBody();//the ghost is set from the clip, the body would keep the old clip's pose until the next tick
         }
     }
 

@@ -359,21 +359,30 @@ void World::applyAudioVolumeOptionsIfChanged() {
          }
          {
              PROFILE_SIMULATION("World::play::EvaluatePoses");
-             tempRenderedObjectsSet.clear();//models whose pose is already evaluated this tick
-             for (const auto &visibility: visibilityManager->getCullingResults()) {
-                 for (auto &visibleTags: *visibility.second){
-                     tempModelsNeedingPose.clear();
-                     visibleTags.second.collectModelsNeedingPose(tempModelsNeedingPose);
-                     for (uint32_t modelID : tempModelsNeedingPose) {
-                         evaluatePoseOnce(modelID);
-                     }
-                 }
-             }
+             //gameplay requests only, what was drawn must never decide what physics sees. Drawing poses in prepareFrame
+             tempRenderedObjectsSet.clear();
              for (uint32_t modelID : physicsSimulationActiveModels) {
                  evaluatePoseOnce(modelID);
              }
              for (uint32_t modelID : physicsActivatedModels) {
                  evaluatePoseOnce(modelID);
+             }
+             for (Model* model : animatedModels) {
+                 if (model->isBlending()) {
+                     evaluatePoseOnce(model->getWorldObjectID());//the box of a blend covers only the last pose, so it is posed for its whole length
+                 }
+             }
+             //these follow a bone every tick, the bones are enough, they have no body of the model's to write
+             for (const std::pair<const uint32_t, TriggerObject*>& trigger : triggers) {
+                 poseBonesOfParent(trigger.second);
+             }
+             for (const std::pair<const uint32_t, std::unique_ptr<Sound>>& sound : sounds) {
+                 if (sound.second->getState() == Sound::State::PLAYING) {
+                     poseBonesOfParent(sound.second.get());
+                 }
+             }
+             if (activeCameraRig != nullptr) {
+                 poseBonesOfParent(activeCameraRig);
              }
          }
          {
@@ -460,6 +469,19 @@ void World::prepareFrame() {
         }
     }
     visibilityManager->update();
+    {
+        PROFILE_VISIBILITY("World::prepareFrame::poseDrawnModels");
+        //culling reads the clip boxes, so it needs no pose. The bones posed here reach the upload below, never physics
+        for (const auto &visibility: visibilityManager->getCullingResults()) {
+            for (auto &visibleTags: *visibility.second) {
+                tempModelsNeedingPose.clear();
+                visibleTags.second.collectModelsNeedingPose(tempModelsNeedingPose);
+                for (uint32_t modelID : tempModelsNeedingPose) {
+                    objects.at(modelID)->poseBones();
+                }
+            }
+        }
+    }
 
     playerCamera->clearDirty();
     if(sky != nullptr) { // menu worlds don't have sky set, and WIP levels can miss it too.
@@ -608,8 +630,18 @@ void World::evaluatePoseOnce(uint32_t modelID) {
     if (tempRenderedObjectsSet.find(modelID) != tempRenderedObjectsSet.end()) {
         return;
     }
-    objects.at(modelID)->evaluatePose();
+    objects.at(modelID)->posePhysicsBody();
     tempRenderedObjectsSet.insert(modelID);
+}
+
+void World::poseBonesOfParent(const Attachable *attachable) {
+    if (attachable->getParentBoneID() == -1) {
+        return;
+    }
+    Model* parentModel = dynamic_cast<Model*>(attachable->getParentObject());
+    if (parentModel != nullptr) {
+        parentModel->poseBones();
+    }
 }
 
 void World::updateAnimatedSleepStates() {
@@ -2104,7 +2136,7 @@ void World::fillPlayerBlock(UniformBlockData &playerBlock, const glm::vec3 &came
            }
            onLoadAnimations.erase(modelToClear);
 
-           //the lists may still hold it until the next tick rebuilds them
+           //a frame without a tick draws the last lists again, they must not hold a removed model
            visibilityManager->clearAllRenderLists();
            //remove its children
            if (removeChildren) {

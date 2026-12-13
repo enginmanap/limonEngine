@@ -422,6 +422,7 @@ private:
     //models whose ghost a dynamic body or the player is in, their pose matters for physics this tick
     void collectPhysicsActivatedModels();
     void evaluatePoseOnce(uint32_t modelID);
+    static void poseBonesOfParent(const Attachable *attachable);
     void updateAnimatedSleepStates();
     void updateStaleBodyMask(Model *model);
     static void skipGhostPairsNearCallback(btBroadphasePair &collisionPair, btCollisionDispatcher &dispatcher, const btDispatcherInfo &dispatchInfo);

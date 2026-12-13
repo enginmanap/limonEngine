@@ -672,6 +672,10 @@ void WorldAPIAccessor::applyBodyType(PhysicalRenderable *renderable) {
 
 void WorldAPIAccessor::refreshBroadphaseAabbs(Attachable *moved) {
     Model* model = dynamic_cast<Model*>(moved);
+    if(model != nullptr && model->getParentBoneID() != -1 && model->isPoseCurrent()) {
+        //moving it doesn't write its body. A skipped parent's attachments are masked off, its next pose writes them
+        model->posePhysicsBody();
+    }
     if(model != nullptr && !model->isDisconnected()) {
         world->dynamicsWorld->updateSingleAabb(model->getRigidBody());
         btGhostObject* animationGhost = model->getAnimationGhost();
@@ -1137,7 +1141,7 @@ std::vector<LimonTypes::GenericParameter> WorldAPIAccessor::getObjectAABBAPI(uin
         return result;
     }
 
-    model->evaluatePose();//AI takes feet and chest height from this, the clip's box or a stale pose would misplace them
+    model->posePhysicsBody();//AI takes feet and chest height from this, the clip's box or a stale pose would misplace them
     glm::vec3 bodyMin, bodyMax;
     model->getBodyAabb(bodyMin, bodyMax);
 
