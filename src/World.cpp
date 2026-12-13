@@ -309,11 +309,18 @@ void World::applyAudioVolumeOptionsIfChanged() {
      if(currentPlayersSettings->worldSimulation) {
          {
              PROFILE_SIMULATION("World::play::Emitters");
+             //particles spawned at a stale bone stay where they spawned for their whole life, so an emitting one asks for its bones
              for(const auto& emitter:emitters) {
+                 if (emitter.second->isEnabled()) {
+                     poseBonesOfParent(emitter.second.get());
+                 }
                  emitter.second->setupForTime(gameTime);
              }
 
              for(const auto& gpuEmitter:gpuParticleEmitters) {
+                 if (gpuEmitter.second->isEnabled()) {
+                     poseBonesOfParent(gpuEmitter.second.get());
+                 }
                  gpuEmitter.second->setupForTime(gameTime);
              }
          }
@@ -1958,6 +1965,23 @@ bool World::applyPendingLightRemovals() {
 
 void World::updateActiveLights(bool forceUpdate) {
     PROFILE_VISIBILITY("World::updateActiveLights");
+    //a light on a bone is wherever its parent was last posed. Only one that could be in view gets its bones posed,
+    //moving marks it changed, so the exact test below sees it
+    for (Light* light : lights) {
+        if (light->getLightType() != Light::LightTypes::POINT || light->getParentBoneID() == -1) {
+            continue;
+        }
+        Model* parentModel = dynamic_cast<Model*>(light->getParentObject());
+        if (parentModel == nullptr) {
+            continue;
+        }
+        glm::vec3 reachMin, reachMax;
+        const bool hasRange = parentModel->getBoneRangeBox(light->getParentBoneID(), glm::length(light->getTransformation()->getTranslateSingle()),
+                                                           light->getActiveDistance(), reachMin, reachMax);
+        if (!hasRange || playerCamera->isVisible(reachMin, reachMax)) {
+            parentModel->poseBones();
+        }
+    }
     if(forceUpdate) {
         //force update means a light was removed, so if directional light exists, it is in wrong index now. find and update
         for (size_t lightIndex = 0; lightIndex < lights.size(); ++lightIndex) {

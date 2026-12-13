@@ -288,6 +288,9 @@ public:
         return animationBlend;
     }
 
+    //every place something on this bone can reach in the current clip, without posing. False when the clip has no bounds
+    bool getBoneRangeBox(int32_t boneID, float offsetFromBone, float attachmentRadius, glm::vec3 &outMin, glm::vec3 &outMax) const;
+
     //false while this model or one up its bone chain shows an older moment than its clock
     bool isPoseCurrent() const;
     //a dynamic body or the player is in the ghost of this model or of anything on its bones

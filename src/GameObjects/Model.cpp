@@ -468,40 +468,52 @@ bool Model::computeAnimationGhostBox(const glm::vec3 &poseMin, const glm::vec3 &
         }
     } else {
         const Model *parentModel = dynamic_cast<const Model *>(parentObject);
-        const ClipBounds *clipBounds = parentModel != nullptr ? parentModel->cullingEntry->modelAsset->getClipBounds(parentModel->animationNameHash) : nullptr;
-        if (clipBounds == nullptr) {
-            return false;
-        }
-        //the frame a bone attachment pivots on. poseBones gives centerOffset to hull and unskinned bones only
-        glm::mat4 boneSpaceToWorld = parentModel->transformation.getWorldTransform();
-        if (parentModel->boneIdCompoundChildMap.count((uint32_t) parentBoneID) != 0 ||
-            std::find(parentModel->unskinnedBoneIDs.begin(), parentModel->unskinnedBoneIDs.end(), (uint32_t) parentBoneID) != parentModel->unskinnedBoneIDs.end()) {
-            boneSpaceToWorld = boneSpaceToWorld * parentModel->centerOffsetMatrix;
-        }
-        if (!clipBounds->growByBoneRange(parentBoneID, boneSpaceToWorld, boxMin, boxMax)) {
+        if (parentModel == nullptr ||
+            !parentModel->getBoneRangeBox(parentBoneID, glm::length(transformation.getTranslateSingle()), glm::length((poseMax - poseMin) * 0.5f), boxMin, boxMax)) {
             return false;
         }
         if (parentModel->animationBlend) {
-            const ClipBounds *oldClipBounds = parentModel->cullingEntry->modelAsset->getClipBounds(parentModel->animationNameOldHash);
-            if (oldClipBounds != nullptr) {
-                oldClipBounds->growByBoneRange(parentBoneID, boneSpaceToWorld, boxMin, boxMax);
-            }
-            boxMin = glm::min(boxMin, poseMin);
+            boxMin = glm::min(boxMin, poseMin);//a blend can leave both clips' ranges, the last pose covers the tick it was taken
             boxMax = glm::max(boxMax, poseMax);
         }
-        //it turns with the bone, so a sphere of its offset from the bone plus its own size covers every turn
-        float boneScale = 1.0f;
-        std::map<uint32_t, Transformation *>::const_iterator boneFrame = parentModel->exposedBoneTransforms.find((uint32_t) parentBoneID);
-        if (boneFrame != parentModel->exposedBoneTransforms.end()) {
-            const glm::vec3 frameScale = glm::abs(boneFrame->second->getScale());
-            boneScale = std::max(frameScale.x, std::max(frameScale.y, frameScale.z));
-        }
-        const float radius = glm::length(transformation.getTranslateSingle()) * boneScale + glm::length((poseMax - poseMin) * 0.5f);
-        boxMin -= glm::vec3(radius);
-        boxMax += glm::vec3(radius);
     }
     outMin = boxMin;
     outMax = boxMax;
+    return true;
+}
+
+bool Model::getBoneRangeBox(int32_t boneID, float offsetFromBone, float attachmentRadius, glm::vec3 &outMin, glm::vec3 &outMax) const {
+    const ClipBounds *clipBounds = cullingEntry->modelAsset->getClipBounds(animationNameHash);
+    if (clipBounds == nullptr) {
+        return false;
+    }
+    //the frame a bone attachment pivots on. poseBones gives centerOffset to hull and unskinned bones only
+    glm::mat4 boneSpaceToWorld = transformation.getWorldTransform();
+    if (boneIdCompoundChildMap.count((uint32_t) boneID) != 0 ||
+        std::find(unskinnedBoneIDs.begin(), unskinnedBoneIDs.end(), (uint32_t) boneID) != unskinnedBoneIDs.end()) {
+        boneSpaceToWorld = boneSpaceToWorld * centerOffsetMatrix;
+    }
+    glm::vec3 boxMin(std::numeric_limits<float>::max());
+    glm::vec3 boxMax(std::numeric_limits<float>::lowest());
+    if (!clipBounds->growByBoneRange(boneID, boneSpaceToWorld, boxMin, boxMax)) {
+        return false;
+    }
+    if (animationBlend) {
+        const ClipBounds *oldClipBounds = cullingEntry->modelAsset->getClipBounds(animationNameOldHash);
+        if (oldClipBounds != nullptr) {
+            oldClipBounds->growByBoneRange(boneID, boneSpaceToWorld, boxMin, boxMax);
+        }
+    }
+    //it turns with the bone, so a sphere of its offset from the bone plus its own size covers every turn
+    float boneScale = 1.0f;
+    std::map<uint32_t, Transformation *>::const_iterator boneFrame = exposedBoneTransforms.find((uint32_t) boneID);
+    if (boneFrame != exposedBoneTransforms.end()) {
+        const glm::vec3 frameScale = glm::abs(boneFrame->second->getScale());
+        boneScale = std::max(frameScale.x, std::max(frameScale.y, frameScale.z));
+    }
+    const float radius = offsetFromBone * boneScale + attachmentRadius;
+    outMin = boxMin - glm::vec3(radius);
+    outMax = boxMax + glm::vec3(radius);
     return true;
 }
 
