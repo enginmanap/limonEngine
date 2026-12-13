@@ -356,14 +356,57 @@ void Model::poseBoneHull(btCompoundShape *compoundShape, int childIndex, const g
 }
 
 bool Model::connectToPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld, int collisionGroup, int collisionMask) {
-    if (!PhysicalRenderable::connectToPhysicsWorld(dynamicsWorld, collisionGroup, collisionMask)) {
+    updateAnimationGhostPresence();//one left from a detach while connected goes here
+    //a stale body joins masked off, World::updateAnimatedSleepStates gives the mask back once it is posed
+    const int bodyMask = animationGhost != nullptr && !isPoseCurrent() ? 0 : collisionMask;
+    if (!PhysicalRenderable::connectToPhysicsWorld(dynamicsWorld, collisionGroup, bodyMask)) {
         return false;
     }
-    updateAnimationGhostPresence();//one left from a detach while connected goes here
     if (animationGhost != nullptr) {
-        dynamicsWorld->addCollisionObject(animationGhost, ANIMATION_GHOST_COLLISION_GROUP, 0);//mask 0 until the pose requests use it, nothing pairs with it
+        //static and kinematic masks lack the ghost group, so only dynamic bodies and the player pair with it
+        animationGhost->setUserIndex(rigidBody->getUserIndex());//or an attachment's ghost pairs with the player carrying it
+        dynamicsWorld->addCollisionObject(animationGhost, ANIMATION_GHOST_COLLISION_GROUP, collisionMask);
     }
     return true;
+}
+
+bool Model::isPoseCurrent() const {
+    for (const Model *model = this; model != nullptr;
+         model = model->parentBoneID != -1 ? dynamic_cast<const Model *>(model->parentObject) : nullptr) {
+        if (model->posePending) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Model::needsPoseForPhysics() const {
+    //one that is carried around pushes sleeping bodies too, one standing still would only wake them up for nothing
+    bool carried = false;
+    for (const Model *model = this; model != nullptr && !carried;
+         model = model->parentBoneID != -1 ? dynamic_cast<const Model *>(model->parentObject) : nullptr) {
+        carried = model->getCustomAnimation() || (model->parentObject != nullptr && model->parentBoneID == -1);
+    }
+    return isGhostTouched(!carried);
+}
+
+bool Model::isGhostTouched(bool byAwakeOnly) const {
+    if (animationGhost != nullptr) {
+        for (int objectIndex = 0; objectIndex < animationGhost->getNumOverlappingObjects(); ++objectIndex) {
+            const btRigidBody *otherBody = btRigidBody::upcast(animationGhost->getOverlappingObject(objectIndex));
+            if (otherBody != nullptr && !otherBody->isStaticOrKinematicObject() && otherBody->hasContactResponse() &&
+                (!byAwakeOnly || otherBody->isActive())) {
+                return true;
+            }
+        }
+    }
+    for (const Attachable *child : children) {
+        const Model *childModel = dynamic_cast<const Model *>(child);
+        if (childModel != nullptr && childModel->parentBoneID != -1 && childModel->isGhostTouched(byAwakeOnly)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Model::disconnectFromPhysicsWorld(btDiscreteDynamicsWorld *dynamicsWorld) {

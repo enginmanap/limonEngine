@@ -34,6 +34,7 @@
 #include <SDL3/SDL_misc.h>
 #include "AI/AIMovementGrid.h"
 #include "../Utils/ClosestNotMeConvexResultCallback.h"
+#include "../Utils/GhostAwareQuery.h"
 #include "Graphics/Particles/Emitter.h"
 #include "Graphics/Particles/GPUParticleEmitter.h"
 #include "GamePlay/APISerializer.h"
@@ -754,7 +755,7 @@ std::unique_ptr<ClosestNotMeConvexResultCallback> Editor::convexSweepTestDown(Mo
         fromTransform.setOrigin(childBaseTransform.getOrigin() + originalTransform.getOrigin());
         btTransform toTransform = fromTransform;
         toTransform.setOrigin(toTransform.getOrigin() + btVector3(0, -10, 0));
-        world->dynamicsWorld->convexSweepTest(childConvexShape, fromTransform, toTransform, *resultCallback);
+        GhostAwareQuery::convexSweepTest(*world->dynamicsWorld, childConvexShape, fromTransform, toTransform, *resultCallback);
     }
     delete compoundShape;
     for (btCollisionShape *shape : sweepChildShapes) {

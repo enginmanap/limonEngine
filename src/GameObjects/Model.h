@@ -107,6 +107,7 @@ private:
     void collectUnskinnedBoneIDs();
     static void poseBoneHull(btCompoundShape *compoundShape, int childIndex, const glm::mat4 &skinningMatrix);
     void updateAnimationGhostPresence();
+    bool isGhostTouched(bool byAwakeOnly) const;
     //false without clip bounds, the pose box stands then
     bool computeAnimationGhostBox(const glm::vec3 &poseMin, const glm::vec3 &poseMax, glm::vec3 &outMin, glm::vec3 &outMax) const;
 
@@ -264,6 +265,11 @@ public:
     void advanceAnimationClock(uint32_t time);
     // Actually updates bones and collision shapes, and AABB. If Model actually needed, either physics, attachments or because visible.
     void evaluatePose();
+
+    //false while this model or one up its bone chain shows an older moment than its clock
+    bool isPoseCurrent() const;
+    //a dynamic body or the player is in the ghost of this model or of anything on its bones
+    bool needsPoseForPhysics() const;
 
     void renderWithProgram(std::shared_ptr<GraphicsProgram> program, uint32_t lodLevel) override;
 

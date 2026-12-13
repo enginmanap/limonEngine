@@ -1372,6 +1372,7 @@ bool WorldAPIAccessor::setModelAnimationAPI(uint32_t modelID, const std::string 
     Model* model = world->findModelByID(modelID);
     if(model != nullptr) {
         model->setAnimation(animationName, isLooped);
+        refreshBroadphaseAabbs(model);//a ray later in this tick would miss the new clip's box
         return true;
     }
     return false;
@@ -1381,6 +1382,7 @@ bool WorldAPIAccessor::setModelAnimationWithBlendAPI(uint32_t modelID, const std
     Model* model = world->findModelByID(modelID);
     if(model != nullptr) {
         model->setAnimationWithBlend(animationName, isLooped, blendTime);
+        refreshBroadphaseAabbs(model);
         return true;
     }
     return false;

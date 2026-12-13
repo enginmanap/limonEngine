@@ -42,6 +42,7 @@ static const int SKIP_LOD_LEVEL = 9999;
 class Editor;
 class PreviewRenderer;
 class btGhostPairCallback;
+struct btDbvtBroadphase;
 struct btOverlapFilterCallback;
 class Camera;
 class PerspectiveCamera;
@@ -256,6 +257,7 @@ private:
     std::unordered_set<Model*> pendingTransformUploads;//filled by the models during ticks, uploaded in prepareFrame
     RenderTagBits renderTagBits;//numbered from renderPipeline by refreshRenderTagBits, every model and culling read it
     std::vector<CullingEntry> cullingEntries;//reserved once, models point into it. Removal moves the last entry into the hole
+    std::vector<Model*> animatedModels;//connected or not, kept by addModelToWorld and deleteModel. Per tick loops walk this, never every model
     CullingEntry playerPlaceHolderCullingEntry;//the placeholder is drawn but isn't a world model, culling must not see it
     std::unordered_set<uint32_t> tempRenderedObjectsSet;
     std::vector<uint32_t> tempModelsNeedingPose;//pose pass scratch, kept so it doesn't allocate every tick
@@ -364,7 +366,7 @@ private:
     LimonAPI* apiInstance = nullptr;
     WorldAPIAccessor* apiAccessor = nullptr;
 
-    btBroadphaseInterface *broadphase;
+    btDbvtBroadphase *broadphase;
     btDefaultCollisionConfiguration *collisionConfiguration;
     btCollisionDispatcher *dispatcher;
     btSequentialImpulseConstraintSolver *solver;
@@ -398,7 +400,7 @@ private:
 
     bool handlePlayerInput(InputHandler &inputHandler);
 
-    bool checkPlayerVisibility(const glm::vec3 &from, const std::string &fromName);
+    bool checkPlayerVisibility(const glm::vec3 &from, const Model *actorModel) const;
 
     ActorInterface::ActorInformation fillActorInformation(ActorInterface *actor);
 
@@ -415,12 +417,13 @@ private:
 
     //the body joins with the collision group its current static/kinematic/dynamic state demands
     bool connectModelToPhysics(Model *model);
+    static void getCollisionFilter(Model *model, int &collisionGroup, int &collisionMask);
 
-    //animated models near an awake dynamic body, their pose matters for physics this tick
+    //models whose ghost a dynamic body or the player is in, their pose matters for physics this tick
     void collectPhysicsActivatedModels();
-    void markActivatedByPair(const btCollisionObject *candidate, const btCollisionObject *other);
     void evaluatePoseOnce(uint32_t modelID);
     void updateAnimatedSleepStates();
+    void updateStaleBodyMask(Model *model);
     static void skipGhostPairsNearCallback(btBroadphasePair &collisionPair, btCollisionDispatcher &dispatcher, const btDispatcherInfo &dispatchInfo);
 
     //ends a custom animation but keeps the object on its real parent

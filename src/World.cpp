@@ -42,6 +42,7 @@
 #include "Profiler/ProfilerMacros.h"
 #include "Profiler/RenderProfileScope.h"
 #include "Utils/FrameTimeTracker.h"
+#include "Utils/GhostAwareQuery.h"
 #include "Utils/HardCodedTags.h"
 #include "XMLHelper.h"
 #include "GamePlay/APISerializer.h"
@@ -179,7 +180,7 @@ World::World(const std::string &name, PlayerInfo startingPlayerType, InputHandle
     //FIXME adding camera after dynamic world because static only world is needed for ai movement grid generation
     activateCameraAttachment(currentPlayer->getCameraAttachment());//creates playerCamera + registers it
     currentPlayer->registerToPhysicalWorld(dynamicsWorld, COLLIDE_PLAYER,
-                                           COLLIDE_MODELS | COLLIDE_TRIGGER_VOLUME | COLLIDE_EVERYTHING,
+                                           COLLIDE_MODELS | COLLIDE_TRIGGER_VOLUME | COLLIDE_EVERYTHING | COLLIDE_ANIMATION_GHOST,
                                            COLLIDE_MODELS | COLLIDE_EVERYTHING, worldAABBMin,
                                            worldAABBMax);
     switchPlayer(currentPlayer, *inputHandler); //switching to itself, to set the states properly. It uses camera so done after camera creation
@@ -248,44 +249,20 @@ void World::applyAudioVolumeOptionsIfChanged() {
        return renderMethods;
    }
 
-   bool World::checkPlayerVisibility(const glm::vec3 &from, const std::string &fromName) {
+   bool World::checkPlayerVisibility(const glm::vec3 &from, const Model *actorModel) const {
      //FIXME this debug draw creates a flicker, because we redraw frames that surpass 60. we need duration for debug draw to prevent it
      //debugDrawer->drawLine(GLMConverter::GLMToBlt(from), camera.getRigidBody()->getCenterOfMassPosition(), btVector3(1,0,0));
-     btCollisionWorld::AllHitsRayResultCallback RayCallback(GLMConverter::GLMToBlt(from), GLMConverter::GLMToBlt(currentPlayer->getPosition()));
-
-     dynamicsWorld->rayTest(
-             GLMConverter::GLMToBlt(from),
-             GLMConverter::GLMToBlt(currentPlayer->getPosition()),
-             RayCallback
-     );
-
-
-     if (RayCallback.hasHit()) {
-         btVector3 closestDistance = btVector3(std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
-         bool hasSeen = false;
-         for (int i = 0; i < RayCallback.m_collisionObjects.size(); ++i) {//it turns out, the hits are not ordered, so keep what we see
-             btVector3 distance = RayCallback.m_hitPointWorld[i] - RayCallback.m_rayFromWorld;
-             if(distance.length2() < closestDistance.length2()) {//length2 doesn't invoke sqtr, so it should be faster
-                 GameObject *gameObject = static_cast<GameObject *>(RayCallback.m_collisionObjects[i]->getUserPointer());
-                 if(gameObject->getName() == fromName) {
-                     continue; //self should not change closest hit
-                 }
-                 closestDistance = distance;
-                 if (gameObject->getTypeID() != GameObject::ObjectTypes::PLAYER && gameObject->getTypeID() != GameObject::ObjectTypes::TRIGGER ) { //trigger is ghost, so it should not block
-                     if(hasSeen) {
-                         //means we saw the player, and this is closer than player
-                         return false;
-                     }
-                 }
-                 if (gameObject->getTypeID() == GameObject::ObjectTypes::PLAYER) {
-                     hasSeen = true;
-                 }
-             }
-         }
-
-         return hasSeen;
+     const btVector3 rayFrom = GLMConverter::GLMToBlt(from);
+     const btVector3 rayTo = GLMConverter::GLMToBlt(currentPlayer->getPosition());
+     btCollisionWorld::ClosestRayResultCallback rayCallback(rayFrom, rayTo);
+     rayCallback.m_collisionFilterMask = COLLIDE_MODELS | COLLIDE_PLAYER;//triggers don't block sight
+     //the ray starts inside the actor, without ignoring it every actor would pose itself every tick
+     GhostAwareQuery::rayTest(*dynamicsWorld, rayFrom, rayTo, rayCallback, actorModel);
+     if (!rayCallback.hasHit()) {
+         return false;//This should never happen
      }
-     return false;//if ray did not hit anything, return false. This should never happen
+     const GameObject *gameObject = static_cast<const GameObject *>(rayCallback.m_collisionObject->getUserPointer());
+     return gameObject->getTypeID() == GameObject::ObjectTypes::PLAYER;
  }
 
  /**
@@ -372,11 +349,8 @@ void World::applyAudioVolumeOptionsIfChanged() {
 
          {
              PROFILE_SIMULATION("World::play::AnimationClocks");
-             //the dense array holds every model in the world, connected or not, so no animated model loses its clock
-             for (const CullingEntry& cullingEntry : cullingEntries) {
-                 if (cullingEntry.animated) {
-                     cullingEntry.model->advanceAnimationClock(gameTime);
-                 }
+             for (Model* model : animatedModels) {
+                 model->advanceAnimationClock(gameTime);
              }
          }
          {
@@ -587,27 +561,37 @@ void World::animateCustomAnimations() {
 
 void World::collectPhysicsActivatedModels() {
     physicsActivatedModels.clear();
-    //pairs exist on AABB overlap whatever the activation state, so this can't feed back through our own wake ups
-    btBroadphasePairArray& pairs = dynamicsWorld->getPairCache()->getOverlappingPairArray();
-    for (int pairIndex = 0; pairIndex < pairs.size(); ++pairIndex) {
-        const btCollisionObject* object0 = static_cast<const btCollisionObject*>(pairs[pairIndex].m_pProxy0->m_clientObject);
-        const btCollisionObject* object1 = static_cast<const btCollisionObject*>(pairs[pairIndex].m_pProxy1->m_clientObject);
-        markActivatedByPair(object0, object1);
-        markActivatedByPair(object1, object0);
+    for (const Model* model : animatedModels) {
+        if (model->needsPoseForPhysics()) {
+            physicsActivatedModels.push_back(model->getWorldObjectID());//posing it places what hangs from its bones too
+        }
     }
 }
 
-void World::markActivatedByPair(const btCollisionObject *candidate, const btCollisionObject *other) {
-    const btRigidBody* otherBody = btRigidBody::upcast(other);
-    if (otherBody == nullptr || otherBody->isStaticOrKinematicObject() || !otherBody->isActive() || !otherBody->hasContactResponse()) {
-        return;
+//masks off a stale body and everything on its bones, so nothing pairs with or hits the old pose. Their ghosts stand in
+void World::updateStaleBodyMask(Model *model) {
+    btRigidBody* body = model->getRigidBody();
+    btBroadphaseProxy* proxy = body->getBroadphaseHandle();
+    if (proxy != nullptr && model->getAnimationGhost() != nullptr) {
+        const bool stale = !model->isPoseCurrent();
+        if (stale && proxy->m_collisionFilterMask != 0) {
+            proxy->m_collisionFilterMask = 0;
+            //bullet reads masks only when a pair forms, the old pairs would keep colliding
+            broadphase->getOverlappingPairCache()->removeOverlappingPairsContainingProxy(proxy, dispatcher);
+        } else if (!stale && proxy->m_collisionFilterMask == 0) {
+            int collisionGroup;
+            getCollisionFilter(model, collisionGroup, proxy->m_collisionFilterMask);
+            dynamicsWorld->updateSingleAabb(body);
+            const btVector3 aabbMin = proxy->m_aabbMin;
+            const btVector3 aabbMax = proxy->m_aabbMax;
+            broadphase->setAabbForceUpdate(proxy, aabbMin, aabbMax, dispatcher);//a proxy that didn't move finds no pairs otherwise
+        }
     }
-    if (candidate->getUserPointer() == nullptr) {
-        return;
-    }
-    Model* model = dynamic_cast<Model*>(static_cast<GameObject*>(candidate->getUserPointer()));
-    if (model != nullptr && model->isAnimated()) {
-        physicsActivatedModels.push_back(model->getWorldObjectID());
+    for (Attachable* child : model->getChildren()) {
+        Model* childModel = dynamic_cast<Model*>(child);
+        if (childModel != nullptr && childModel->getParentBoneID() != -1) {
+            updateStaleBodyMask(childModel);
+        }
     }
 }
 
@@ -629,15 +613,16 @@ void World::evaluatePoseOnce(uint32_t modelID) {
 }
 
 void World::updateAnimatedSleepStates() {
-    //an animated body in the physics world is always kinematic, so bullet's movable list holds every one of them
-    btAlignedObjectArray<btRigidBody*>& movableBodies = dynamicsWorld->getNonStaticRigidBodies();
-    for (int bodyIndex = 0; bodyIndex < movableBodies.size(); ++bodyIndex) {
-        btRigidBody* body = movableBodies[bodyIndex];
-        Model* model = dynamic_cast<Model*>(static_cast<GameObject*>(body->getUserPointer()));
-        //parented or custom animated bodies move without their pose being evaluated, asleep they would pass through sleeping bodies
-        if (model == nullptr || !model->isAnimated() || model->getParentObject() != nullptr || model->getCustomAnimation()) {
+    for (Model* model : animatedModels) {
+        if (model->isDisconnected()) {
             continue;
         }
+        updateStaleBodyMask(model);
+        //parented or custom animated bodies move without their pose being evaluated, asleep they would pass through sleeping bodies
+        if (model->getParentObject() != nullptr || model->getCustomAnimation()) {
+            continue;
+        }
+        btRigidBody* body = model->getRigidBody();
         //a kinematic body that isn't sleeping wakes everything it shares a manifold with, even a frozen one
         const bool poseEvaluated = tempRenderedObjectsSet.find(model->getWorldObjectID()) != tempRenderedObjectsSet.end();
         if (poseEvaluated && body->getActivationState() == ISLAND_SLEEPING) {
@@ -689,7 +674,7 @@ ActorInterface::ActorInformation World::fillActorInformation(ActorInterface *act
     if(actorModel != nullptr) {
         information.canSeePlayerDirectly = checkPlayerVisibility(
                 actor->getPosition() + glm::vec3(0, getAIGridFloatingHeight() + 0.3937f, 0),
-                actorModel->getName());
+                actorModel);
         if (currentPlayer->isDead()) {
             information.playerDead = true;
         }
@@ -855,7 +840,7 @@ World::fillRouteInformation(std::vector<LimonTypes::GenericParameter> parameters
             if(debugPlayer == nullptr) {
                 debugPlayer = new FreeMovingPlayer(options, cursor, startingPlayer.position, startingPlayer.orientation, 0);
                 debugPlayer->registerToPhysicalWorld(dynamicsWorld, COLLIDE_PLAYER,
-                                                     COLLIDE_MODELS | COLLIDE_TRIGGER_VOLUME | COLLIDE_EVERYTHING,
+                                                     COLLIDE_MODELS | COLLIDE_TRIGGER_VOLUME | COLLIDE_EVERYTHING | COLLIDE_ANIMATION_GHOST,
                                                      COLLIDE_MODELS | COLLIDE_EVERYTHING,
                                                      worldAABBMin, worldAABBMax);
 
@@ -865,7 +850,7 @@ World::fillRouteInformation(std::vector<LimonTypes::GenericParameter> parameters
             if(physicalPlayer == nullptr) {
                 physicalPlayer = new PhysicalPlayer(options, cursor, startingPlayer.position, startingPlayer.orientation, 0);
                 physicalPlayer->registerToPhysicalWorld(dynamicsWorld, COLLIDE_PLAYER,
-                                                        COLLIDE_MODELS | COLLIDE_TRIGGER_VOLUME | COLLIDE_EVERYTHING,
+                                                        COLLIDE_MODELS | COLLIDE_TRIGGER_VOLUME | COLLIDE_EVERYTHING | COLLIDE_ANIMATION_GHOST,
                                                         COLLIDE_MODELS | COLLIDE_EVERYTHING,
                                                         worldAABBMin, worldAABBMax);
 
@@ -1221,6 +1206,11 @@ void World::deleteModel(Model *model) {
         entry->nearestModelGroup->markAabbStale();//the model is leaving the world, its box must leave the group's
     }
     savedTagsToConvert.erase(model->getWorldObjectID());//a model added later can get the same id
+    std::vector<Model*>::iterator animatedEntry = std::find(animatedModels.begin(), animatedModels.end(), model);
+    if (animatedEntry != animatedModels.end()) {
+        *animatedEntry = animatedModels.back();
+        animatedModels.pop_back();
+    }
     delete model;//before the entry goes, the destructor still reads it
     const size_t entryIndex = (size_t)(entry - cullingEntries.data());
     visibilityManager->moveCullingEntrySlots(cullingEntries.size() - 1, entryIndex);
@@ -1245,6 +1235,9 @@ void World::addModelToWorld(Model *xmlModel) {
     xmlModel->setRenderTagBits(&renderTagBits);
     if (xmlModel->isAnimated() && xmlModel->getRigId() == 0) {
         xmlModel->setRigId(getNextRigId());
+    }
+    if (xmlModel->isAnimated()) {
+        animatedModels.push_back(xmlModel);
     }
     //before it joins, so it never renders a frame with the asset's material when this world overrides it.
     //while loading the map is still empty, afterLoadFinished does the objects
@@ -1274,21 +1267,26 @@ bool World::connectModelToPhysics(Model *model) {
     if(model == nullptr) {
         return false;
     }
-    //the group has to match the body's current static/kinematic/dynamic state
+    int collisionGroup, collisionMask;
+    getCollisionFilter(model, collisionGroup, collisionMask);
+    return model->connectToPhysicsWorld(dynamicsWorld, collisionGroup, collisionMask);
+}
+
+//the group has to match the body's current static/kinematic/dynamic state
+void World::getCollisionFilter(Model *model, int &collisionGroup, int &collisionMask) {
     if(model->isAnimated()) {
-        return model->connectToPhysicsWorld(dynamicsWorld, COLLIDE_MODELS | COLLIDE_KINEMATIC_MODELS,
-                                            COLLIDE_MODELS | COLLIDE_PLAYER | COLLIDE_EVERYTHING);
+        collisionGroup = COLLIDE_MODELS | COLLIDE_KINEMATIC_MODELS;
+        collisionMask = COLLIDE_MODELS | COLLIDE_PLAYER | COLLIDE_EVERYTHING;
+    } else if(model->getRigidBody()->isStaticObject()) {
+        collisionGroup = COLLIDE_MODELS | COLLIDE_STATIC_MODELS;
+        collisionMask = COLLIDE_DYNAMIC_MODELS | COLLIDE_PLAYER | COLLIDE_EVERYTHING;
+    } else if(model->getRigidBody()->isKinematicObject()) {
+        collisionGroup = COLLIDE_MODELS | COLLIDE_KINEMATIC_MODELS;
+        collisionMask = COLLIDE_DYNAMIC_MODELS | COLLIDE_PLAYER | COLLIDE_EVERYTHING;
+    } else {
+        collisionGroup = COLLIDE_MODELS | COLLIDE_DYNAMIC_MODELS;
+        collisionMask = COLLIDE_MODELS | COLLIDE_PLAYER | COLLIDE_EVERYTHING | COLLIDE_ANIMATION_GHOST;
     }
-    if(model->getRigidBody()->isStaticObject()) {
-        return model->connectToPhysicsWorld(dynamicsWorld, COLLIDE_MODELS | COLLIDE_STATIC_MODELS,
-                                            COLLIDE_DYNAMIC_MODELS | COLLIDE_PLAYER | COLLIDE_EVERYTHING);
-    }
-    if(model->getRigidBody()->isKinematicObject()) {
-        return model->connectToPhysicsWorld(dynamicsWorld, COLLIDE_MODELS | COLLIDE_KINEMATIC_MODELS,
-                                            COLLIDE_DYNAMIC_MODELS | COLLIDE_PLAYER | COLLIDE_EVERYTHING);
-    }
-    return model->connectToPhysicsWorld(dynamicsWorld, COLLIDE_MODELS | COLLIDE_DYNAMIC_MODELS,
-                                        COLLIDE_MODELS | COLLIDE_PLAYER | COLLIDE_EVERYTHING);
 }
 
 bool World::addGUIElementToWorld(GUIRenderable *guiRenderable, GUILayer *guiLayer) {
@@ -1591,7 +1589,7 @@ void World::createEditorPlayerIfMissing(InputHandler &inputHandler) {
     }
     editorPlayer = new EditorPlayer(options, cursor, startingPlayer.position, startingPlayer.orientation, &inputHandler, 0);
     editorPlayer->registerToPhysicalWorld(dynamicsWorld, COLLIDE_PLAYER,
-                                          COLLIDE_MODELS | COLLIDE_TRIGGER_VOLUME | COLLIDE_EVERYTHING,
+                                          COLLIDE_MODELS | COLLIDE_TRIGGER_VOLUME | COLLIDE_EVERYTHING | COLLIDE_ANIMATION_GHOST,
                                           COLLIDE_MODELS | COLLIDE_EVERYTHING,
                                           worldAABBMin, worldAABBMax);
 }
@@ -1758,10 +1756,7 @@ GameObject* World::rayCastClosest(glm::vec3 from, glm::vec3 direction, int colli
     RayCallback.m_collisionFilterGroup = collisionType;
     RayCallback.m_collisionFilterMask = filterMask;
 
-    dynamicsWorld->rayTest(
-            GLMConverter::GLMToBlt(from), to,
-            RayCallback
-    );
+    GhostAwareQuery::rayTest(*dynamicsWorld, GLMConverter::GLMToBlt(from), to, RayCallback);
 
     //debugDrawer->flushDraws();
     if (RayCallback.hasHit()) {
@@ -1785,10 +1780,7 @@ GameObject* World::rayCastClosestOther(const glm::vec3 from, const glm::vec3 dir
     RayCallback.m_collisionFilterGroup = collisionType;
     RayCallback.m_collisionFilterMask = filterMask;
 
-    dynamicsWorld->rayTest(
-            GLMConverter::GLMToBlt(from), to,
-            RayCallback
-    );
+    GhostAwareQuery::rayTest(*dynamicsWorld, GLMConverter::GLMToBlt(from), to, RayCallback, ignoreObject);
 
     float closestDistance = std::numeric_limits<float>::max();
     size_t closestIndex = std::numeric_limits<size_t>::max();

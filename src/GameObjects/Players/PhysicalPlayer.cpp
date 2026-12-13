@@ -5,6 +5,7 @@
 #include "PhysicalPlayer.h"
 #include "../Model.h"
 #include "../../Utils/GLMUtils.h"
+#include "../../Utils/GhostAwareQuery.h"
 #include "GUI/GUIRenderable.h"
 
 #include <BulletDynamics/Dynamics/btRigidBody.h>
@@ -282,7 +283,7 @@ void PhysicalPlayer::processPhysicsWorld(const btDiscreteDynamicsWorld *world) {
                                                         -STEPPING_TEST_HALF_WIDTH + j *
                                                                 requiredDelta);//the second vector is preventing hitting player capsule
                 rayCallback->m_rayToWorld = rayCallback->m_rayFromWorld + btVector3(0, -1 * STANDING_HEIGHT, 0);
-                world->rayTest(rayCallback->m_rayFromWorld, rayCallback->m_rayToWorld, *rayCallback);
+                GhostAwareQuery::rayTest(*world, rayCallback->m_rayFromWorld, rayCallback->m_rayToWorld, *rayCallback);
 
                 if (rayCallback->hasHit()) {
                     if(rayCallback->m_hitPointWorld.getY() > highestPoint ) {
@@ -366,7 +367,7 @@ void PhysicalPlayer::processPhysicsWorld(const btDiscreteDynamicsWorld *world) {
                     //set raycallback for downward raytest
                     horizontalRayCallback.m_closestHitFraction = 1;
                     horizontalRayCallback.m_collisionObject = nullptr;
-                    world->rayTest(horizontalRayCallback.m_rayFromWorld, horizontalRayCallback.m_rayToWorld, horizontalRayCallback);
+                    GhostAwareQuery::rayTest(*world, horizontalRayCallback.m_rayFromWorld, horizontalRayCallback.m_rayToWorld, horizontalRayCallback);
 
                     if(horizontalRayCallback.hasHit()) {
                         inputMovementSpeed.setX(hitNormal.getX());
