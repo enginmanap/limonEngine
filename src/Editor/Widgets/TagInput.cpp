@@ -305,7 +305,7 @@ TagInputResult TagInput::draw(const char *label, const std::vector<TagChip> &chi
                 }
             }
             state.scrollToHighlighted = false;
-            state.suggestionsHovered = ImGui::IsWindowHovered();
+            state.suggestionsHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);//the pressed suggestion is the active item until the release
         }
         ImGui::End();
     }
