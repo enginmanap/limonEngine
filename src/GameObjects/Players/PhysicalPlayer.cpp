@@ -20,7 +20,8 @@ const float PhysicalPlayer::CAPSULE_RADIUS = 0.3937f;
 const float PhysicalPlayer::STANDING_HEIGHT = 0.7874f;
 const float PhysicalPlayer::EYE_HEIGHT = 0.3937f;
 static const float GROUND_RAY_GAP = 0.03937f;//below the capsule, so the ground rays never hit it
-static const float STEPPING_TEST_HALF_WIDTH = 0.19685f;
+static const float GROUND_RAY_RADIUS = 0.27839f;
+static const float GOLDEN_ANGLE = 2.39996323f;
 static const float SPRING_SLACK = 0.3937f;
 
 PhysicalPlayer::PhysicalPlayer(OptionsUtil::Options *options, GUIRenderable *cursor, const glm::vec3 &position,
@@ -43,12 +44,14 @@ PhysicalPlayer::PhysicalPlayer(OptionsUtil::Options *options, GUIRenderable *cur
     worldSettings.menuInteraction = false;
 
 
-    for (int i = 0; i < STEPPING_TEST_COUNT; ++i) {
-        for (int j = 0; j < STEPPING_TEST_COUNT; ++j) {
-            rayCallbackArray.push_back(btCollisionWorld::ClosestRayResultCallback(
-                    GLMConverter::GLMToBlt(position + glm::vec3(0, -1 * (CAPSULE_HEIGHT + GROUND_RAY_GAP), 0)),
-                    GLMConverter::GLMToBlt(position + glm::vec3(0, -1 * (CAPSULE_HEIGHT + GROUND_RAY_GAP + STANDING_HEIGHT), 0))));
-        }
+    //golden angle spiral instead of a grid, a grid lines up with floors made of a grid of tiles and all rays miss through the seams
+    for (int i = 0; i < GROUND_RAY_COUNT; ++i) {
+        rayCallbackArray.push_back(btCollisionWorld::ClosestRayResultCallback(
+                GLMConverter::GLMToBlt(position + glm::vec3(0, -1 * (CAPSULE_HEIGHT + GROUND_RAY_GAP), 0)),
+                GLMConverter::GLMToBlt(position + glm::vec3(0, -1 * (CAPSULE_HEIGHT + GROUND_RAY_GAP + STANDING_HEIGHT), 0))));
+        float rayDistance = GROUND_RAY_RADIUS * std::sqrt((i + 0.5f) / GROUND_RAY_COUNT);
+        float rayAngle = i * GOLDEN_ANGLE;
+        groundRayOffsets[i] = btVector3(rayDistance * std::cos(rayAngle), -(CAPSULE_HEIGHT + GROUND_RAY_GAP), rayDistance * std::sin(rayAngle));
     }
 
     btCollisionShape *capsuleShape = new btCapsuleShape(CAPSULE_RADIUS, CAPSULE_HEIGHT);
@@ -202,6 +205,37 @@ void PhysicalPlayer::processPhysicsWorld(const btDiscreteDynamicsWorld *world) {
     LimonTypes::Vec4 movementSpeed = moveSpeedOption.get();
     float jumpFactor = jumpFactorOption.get();
 
+    float highestPoint = std::numeric_limits<float>::lowest();
+    btVector3 hitNormal;
+    GameObject *hitObject = nullptr;
+
+    if(!dead) { //if dead, no need to check on air. This data is used for 2 things: 1) Spring adjustment, 2) step sound
+        for (int i = 0; i < GROUND_RAY_COUNT; ++i) {
+            btCollisionWorld::ClosestRayResultCallback *rayCallback = &rayCallbackArray[i];
+            //set raycallback for downward raytest
+            rayCallback->m_closestHitFraction = 1;
+            rayCallback->m_collisionObject = nullptr;
+            rayCallback->m_rayFromWorld = worldTransformHolder.getOrigin() + groundRayOffsets[i];//offsets start below the capsule, so it is never hit
+            rayCallback->m_rayToWorld = rayCallback->m_rayFromWorld + btVector3(0, -1 * STANDING_HEIGHT, 0);
+            //our own attachments are not ground, the camera's arms reach the rays when looking down and lift us with the spring
+            GhostAwareQuery::rayTest(*world, rayCallback->m_rayFromWorld, rayCallback->m_rayToWorld, *rayCallback, nullptr, player->getUserIndex());
+
+            if (rayCallback->hasHit()) {
+                if(rayCallback->m_hitPointWorld.getY() > highestPoint ) {
+                    highestPoint = rayCallback->m_hitPointWorld.getY();
+                    hitObject = static_cast<GameObject *>(rayCallback->m_collisionObject->getUserPointer());
+                    hitNormal = rayCallback->m_hitNormalWorld;
+                }
+                onAir = false;
+            }
+        }
+    } else {
+        //if dead, we should change the up vector to the capsules.
+        glm::quat capsuleRotation = GLMConverter::BltToGLM(worldTransformHolder.getRotation());
+        this->up = capsuleRotation * glm::vec3(0,1,0);
+    }
+
+    //after the ground rays, before them onAir was always true and a bump on the ground pushed us down at jumpFactor / 2
     btVector3 linearVelocity = player->getLinearVelocity();
     //one limit for the whole horizontal speed, clamping x and z separately bent the movement towards world diagonals
     float horizontalSpeedRatio = (linearVelocity.getX() / movementSpeed.x) * (linearVelocity.getX() / movementSpeed.x) +
@@ -242,46 +276,6 @@ void PhysicalPlayer::processPhysicsWorld(const btDiscreteDynamicsWorld *world) {
     }
     */
     player->setLinearVelocity(linearVelocity);
-
-    float highestPoint = std::numeric_limits<float>::lowest();
-    btVector3 hitNormal;
-    GameObject *hitObject = nullptr;
-
-    if(!dead) { //if dead, no need to check on air. This data is used for 2 things: 1) Spring adjustment, 2) step sound
-        //we will test for STEPPING_TEST_COUNT^2 times
-        float requiredDelta = 2.0f * STEPPING_TEST_HALF_WIDTH / (STEPPING_TEST_COUNT - 1);
-
-        for (int i = 0; i < STEPPING_TEST_COUNT; ++i) {
-            for (int j = 0; j < STEPPING_TEST_COUNT; ++j) {
-                btCollisionWorld::ClosestRayResultCallback *rayCallback = &rayCallbackArray[i * STEPPING_TEST_COUNT +
-                                                                                            j];
-                //set raycallback for downward raytest
-                rayCallback->m_closestHitFraction = 1;
-                rayCallback->m_collisionObject = nullptr;
-                rayCallback->m_rayFromWorld = worldTransformHolder.getOrigin() +
-                                              btVector3(-STEPPING_TEST_HALF_WIDTH + i * requiredDelta, -(CAPSULE_HEIGHT + GROUND_RAY_GAP),
-                                                        -STEPPING_TEST_HALF_WIDTH + j *
-                                                                requiredDelta);//the second vector is preventing hitting player capsule
-                rayCallback->m_rayToWorld = rayCallback->m_rayFromWorld + btVector3(0, -1 * STANDING_HEIGHT, 0);
-                //our own attachments are not ground, the camera's arms reach the rays when looking down and lift us with the spring
-                GhostAwareQuery::rayTest(*world, rayCallback->m_rayFromWorld, rayCallback->m_rayToWorld, *rayCallback, nullptr, player->getUserIndex());
-
-                if (rayCallback->hasHit()) {
-                    if(rayCallback->m_hitPointWorld.getY() > highestPoint ) {
-                        highestPoint = rayCallback->m_hitPointWorld.getY();
-                        hitObject = static_cast<GameObject *>(rayCallback->m_collisionObject->getUserPointer());
-                        hitNormal = rayCallback->m_hitNormalWorld;
-                    }
-                    onAir = false;
-
-                }
-            }
-        }
-    } else {
-        //if dead, we should change the up vector to the capsules.
-        glm::quat capsuleRotation = GLMConverter::BltToGLM(worldTransformHolder.getRotation());
-        this->up = capsuleRotation * glm::vec3(0,1,0);
-    }
 
 
     if(skipSpringByJump) {
@@ -467,11 +461,9 @@ void PhysicalPlayer::registerToPhysicalWorld(btDiscreteDynamicsWorld *world, int
     this->collisionMaskGround = collisionMaskForGround;
     world->addConstraint(getSpring(worldAABBMin.y));
 
-    for (int i = 0; i < STEPPING_TEST_COUNT; ++i) {
-        for (int j = 0; j < STEPPING_TEST_COUNT; ++j) {
-            rayCallbackArray[i * STEPPING_TEST_COUNT + j].m_collisionFilterGroup = this->collisionGroup;
-            rayCallbackArray[i * STEPPING_TEST_COUNT + j].m_collisionFilterMask = this->collisionMaskGround;
-        }
+    for (int i = 0; i < GROUND_RAY_COUNT; ++i) {
+        rayCallbackArray[i].m_collisionFilterGroup = this->collisionGroup;
+        rayCallbackArray[i].m_collisionFilterMask = this->collisionMaskGround;
     }
 }
 void PhysicalPlayer::ownControl(const glm::vec3& position, const glm::vec3 &lookDirection) {

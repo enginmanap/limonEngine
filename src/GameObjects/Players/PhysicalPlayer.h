@@ -16,7 +16,7 @@
 #include "../Sound.h"
 #include "../Model.h"
 
-static const int STEPPING_TEST_COUNT = 5;
+static const int GROUND_RAY_COUNT = 25;
 static const float MINIMUM_CLIMP_NORMAL_Y = 0.707f; // cant climb more than 45 degrees
 
 class LimonAPI;
@@ -40,6 +40,7 @@ class PhysicalPlayer : public Player {
     int collisionMaskGround;
 
     std::vector<btCollisionWorld::ClosestRayResultCallback> rayCallbackArray;
+    btVector3 groundRayOffsets[GROUND_RAY_COUNT];//fixed, so the standing height doesn't change while standing still
     btCollisionWorld::ClosestRayResultCallback horizontalRayCallback = btCollisionWorld::ClosestRayResultCallback(btVector3(), btVector3());
     btTransform worldTransformHolder;
     bool onAir;
