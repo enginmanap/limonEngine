@@ -486,9 +486,9 @@
         <RequestType>Coordinate</RequestType>
         <Description>player_moveSpeed</Description>
         <Value>
-            <X>3.0</X>
+            <X>4.24</X>
             <Y>0</Y>
-            <Z>3.0</Z>
+            <Z>4.24</Z>
         </Value>
         <valueType>Vec4</valueType>
         <IsSet>True</IsSet>
@@ -498,9 +498,9 @@
         <RequestType>Coordinate</RequestType>
         <Description>player_runSpeed</Description>
         <Value>
-            <X>5</X>
+            <X>7.07</X>
             <Y>0</Y>
-            <Z>5</Z>
+            <Z>7.07</Z>
         </Value>
         <valueType>Vec4</valueType>
         <IsSet>True</IsSet>
@@ -510,9 +510,9 @@
         <RequestType>Coordinate</RequestType>
         <Description>player_walkSpeed</Description>
         <Value>
-            <X>3.0</X>
+            <X>4.24</X>
             <Y>0</Y>
-            <Z>3.0</Z>
+            <Z>4.24</Z>
         </Value>
         <valueType>Vec4</valueType>
         <IsSet>True</IsSet>

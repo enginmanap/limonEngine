@@ -203,12 +203,13 @@ void PhysicalPlayer::processPhysicsWorld(const btDiscreteDynamicsWorld *world) {
     float jumpFactor = jumpFactorOption.get();
 
     btVector3 linearVelocity = player->getLinearVelocity();
-    if( linearVelocity.getX() > movementSpeed.x ) {
-        linearVelocity.setX(movementSpeed.x);
-        if(movementSpeedFull) {
-            movementSpeedFactor /= 2;
-            movementSpeedFull = false;
-        }
+    //one limit for the whole horizontal speed, clamping x and z separately bent the movement towards world diagonals
+    float horizontalSpeedRatio = (linearVelocity.getX() / movementSpeed.x) * (linearVelocity.getX() / movementSpeed.x) +
+                                 (linearVelocity.getZ() / movementSpeed.z) * (linearVelocity.getZ() / movementSpeed.z);
+    if (horizontalSpeedRatio > 1.0f) {
+        float horizontalScale = 1.0f / std::sqrt(horizontalSpeedRatio);
+        linearVelocity.setX(linearVelocity.getX() * horizontalScale);
+        linearVelocity.setZ(linearVelocity.getZ() * horizontalScale);
     }
     if(whileJump) {
         if( linearVelocity.getY() > jumpFactor) {
@@ -230,20 +231,6 @@ void PhysicalPlayer::processPhysicsWorld(const btDiscreteDynamicsWorld *world) {
         movementSpeedFull = false;
     }
 
-    if( linearVelocity.getZ() > movementSpeed.z ) {
-        linearVelocity.setZ(movementSpeed.z);
-        if(movementSpeedFull) {
-            movementSpeedFactor /= 2;
-            movementSpeedFull = false;
-        }
-    }
-    if( linearVelocity.getX() < -1* movementSpeed.x ) {
-        linearVelocity.setX(-1* movementSpeed.x);
-        if(movementSpeedFull) {
-            movementSpeedFactor /= 2;
-            movementSpeedFull = false;
-        }
-    }
     //clamping downward speed is not logical
     /*
     if( linearVelocity.getY() < -1* movementSpeed.y ) {
@@ -254,13 +241,6 @@ void PhysicalPlayer::processPhysicsWorld(const btDiscreteDynamicsWorld *world) {
         }
     }
     */
-    if( linearVelocity.getZ() < -1* movementSpeed.z ) {
-        linearVelocity.setZ(-1* movementSpeed.z);
-        if(movementSpeedFull) {
-            movementSpeedFactor /= 2;
-            movementSpeedFull = false;
-        }
-    }
     player->setLinearVelocity(linearVelocity);
 
     float highestPoint = std::numeric_limits<float>::lowest();

@@ -3,6 +3,7 @@
 //
 
 #include "FreeCursorPlayer.h"
+#include <cmath>
 #include "limonAPI/Options.h"
 #include "../../GUI/GUIRenderable.h"
 
@@ -15,36 +16,47 @@ void FreeCursorPlayer::move(moveDirections direction) {
     LimonTypes::Vec4 movementSpeed = moveSpeedOption.get();
     float jumpFactor = (float)jumpFactorOption.get();
 
+    glm::vec3 movementDirection(0.0f, 0.0f, 0.0f);
     switch (direction) {
         case UP:
             position +=(up * jumpFactor / 100.0f);
-            break;
+            return;
         case LEFT_BACKWARD:
-            position +=(-1.0f * (right + center) * movementSpeed.x / 100.0f);
+            movementDirection = -1.0f * (right + center);
             break;
         case LEFT_FORWARD:
-            position +=((-1.0f * right + center) * movementSpeed.x / 100.0f);
+            movementDirection = -1.0f * right + center;
             break;
         case LEFT:
-            position +=(right * -1.0f * movementSpeed.x / 100.0f);
+            movementDirection = right * -1.0f;
             break;
         case RIGHT_BACKWARD:
-            position +=((right + -1.0f * center) * movementSpeed.x / 100.0f);
+            movementDirection = right + -1.0f * center;
             break;
         case RIGHT_FORWARD:
-            position +=((right + center) * movementSpeed.x / 100.0f);
+            movementDirection = right + center;
             break;
         case RIGHT:
-            position +=(right * movementSpeed.x / 100.0f);
+            movementDirection = right;
             break;
         case BACKWARD:
-            position +=(center * -1.0f * movementSpeed.x / 100.0f);
+            movementDirection = center * -1.0f;
             break;
         case FORWARD:
-            position +=(center * movementSpeed.x / 100.0f);
+            movementDirection = center;
             break;
         case NONE:break;//this is here because -Wall complaints if it is not
     }
+    glm::vec3 movementVelocity = movementDirection * movementSpeed.x;
+    //same horizontal limit as PhysicalPlayer, so two keys don't move faster than one
+    float horizontalSpeedRatio = (movementVelocity.x / movementSpeed.x) * (movementVelocity.x / movementSpeed.x) +
+                                 (movementVelocity.z / movementSpeed.z) * (movementVelocity.z / movementSpeed.z);
+    if (horizontalSpeedRatio > 1.0f) {
+        float horizontalScale = 1.0f / std::sqrt(horizontalSpeedRatio);
+        movementVelocity.x *= horizontalScale;
+        movementVelocity.z *= horizontalScale;
+    }
+    position += movementVelocity / 100.0f;
 }
 
 void FreeCursorPlayer::rotate(float xPosition, float yPosition, float xChange [[gnu::unused]], float yChange [[gnu::unused]]) {
