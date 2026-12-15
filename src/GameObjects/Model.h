@@ -15,7 +15,7 @@
 
 #include "../PhysicalRenderable.h"
 #include "../CullingEntry.h"
-#include "../Occlusion/RenderTagBits.h"
+#include "../Occlusion/TagMask.h"
 #include "../Assets/TextureAsset.h"
 #include "../Material.h"
 #include "../Assets/ModelAsset.h"
@@ -30,7 +30,7 @@ class RenderList;
 struct MeshMeta {
     std::shared_ptr<MeshAsset> mesh = nullptr;
     std::shared_ptr<const Material> material = nullptr;
-    std::vector<uint64_t> tagHashes;//written by Model::refreshTags, culling reads tagMask instead
+    std::vector<uint64_t> tagHashes;//written by TagSystem, culling reads tagMask instead
     TagMask tagMask;//culling reads it only for models whose meshes differ
 };
 
@@ -40,7 +40,6 @@ public:
     static constexpr int ANIMATION_GHOST_COLLISION_GROUP = 1 << 8;
 private:
     std::unordered_set<Model*>* pendingTransformUploads = nullptr;//only set while a world holds this model
-    const RenderTagBits* renderTagBits = nullptr;//the world's, only set while a world holds this model
     CullingEntry* cullingEntry;//a world's entry, or a standalone one for models drawn outside a world. Valid for the model's whole life
 
     ActorInterface *AIActor = nullptr;
@@ -74,11 +73,6 @@ private:
     std::vector<glm::mat4> boneTransforms;
     std::map<uint32_t, uint32_t> boneIdCompoundChildMap;
     std::vector<uint32_t> unskinnedBoneIDs;
-    std::vector<TagEdit> tagEdits;
-
-    static bool isPlayerAttachmentTag(uint64_t tagHash);
-    void resolveMeshTags(const Material *material, bool animated, bool underPlayer, std::vector<TagEdit> &meshTags) const;
-    void addModelLevelDerivedTags(std::vector<TagEdit> &derivedTags) const;
 
     //asset materials are registered by the asset, so we only release the ones we swapped in ourselves
     void releaseOwnedMeshMaterial(size_t meshIndex);
@@ -163,7 +157,6 @@ public:
 
     //nothing renders the model before this. The preview and the player placeholder aren't World's objects, they call it themselves
     std::vector<std::shared_ptr<const Material>> loadMaterials();
-    void finishLoadingMaterials();
 
     void setRigId(uint32_t rigId) {
         cullingEntry->rigId = rigId;
@@ -260,11 +253,6 @@ public:
     }
 
     //also how a pipeline change reaches the model, the bits are renumbered then
-    void setRenderTagBits(const RenderTagBits* bits) {
-        this->renderTagBits = bits;
-        refreshTagMasks();
-    }
-
     void markTransformChanged() {
         if (pendingTransformUploads != nullptr) {
             pendingTransformUploads->insert(this);
@@ -352,21 +340,6 @@ public:
     void setAnimationTimeScale(float animationTimeScale) {
         Model::animationTimeScale = animationTimeScale;
     }
-
-    //rebuilds each mesh's tags from the asset, mass, its material and this object's own edits, the object's list is their union.
-    //Whoever changes one of them calls it
-    void refreshTags();
-
-    //public for the material panel, which shows what a material gives on its own
-    static bool isMaterialTransparent(const Material &material, bool animated);
-    static void addDerivedTags(std::vector<TagEdit> &tags, bool animated, bool ambient, bool transparent);
-
-    //a map saved before tag edits holds the whole list, what differs from the derived one becomes this object's edits.
-    //Only after finishLoadingMaterials, before it texel transparency is unknown and would turn into an edit
-    void convertSavedTags(const std::vector<std::string> &savedTags);
-
-    //picked_object stays with the original
-    void copyTagEditsFrom(const Model &otherModel);
 
     ~Model() override;
 
@@ -531,29 +504,9 @@ public:
         return cullingEntry;
     }
 
-    void refreshTagMasks();
-
     //World moves the last entry into a released one, the model whose entry moved is pointed at its new place
     void setCullingEntry(CullingEntry* newCullingEntry) {
         this->cullingEntry = newCullingEntry;
-    }
-
-    //an edit of this object, it stays over whatever the materials or the engine say later
-    bool addTag(const std::string& text) override {
-        TagEdits::set(tagEdits, text, true);
-        refreshTags();
-        return true;
-    }
-
-    //recorded even when nothing gives the tag yet, so a material that brings it later doesn't put it back
-    bool removeTag(const std::string& text) override {
-        TagEdits::set(tagEdits, text, false);
-        refreshTags();
-        return true;
-    }
-
-    const std::vector<TagEdit> &getTagEdits() const {
-        return tagEdits;
     }
 };
 

@@ -34,6 +34,8 @@ struct ImGuiResult {
     bool putOnTop = false;
     bool flipChanged = false;
     bool massChanged = false;
+    std::string editedTag;//the tag box changed this one, empty when it didn't
+    bool editedTagAdded = false;
     struct ModelPreviewInput {
         bool clicked = false;      //user clicked inside the model preview image; pixel coords are local to it
         float clickPixelX = 0.0f;

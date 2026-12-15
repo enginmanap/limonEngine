@@ -20,6 +20,7 @@ class Material;
 class Model;
 class ImGuiImageWrapper;
 struct PipelineStageTags;
+struct TagEdit;
 
 //Renders editable ImGui widgets for a parameter list and returns whether all parameters are set.
 //Implemented by the Editor; injected here as a callback so callers need not depend on the Editor type.
@@ -75,6 +76,8 @@ struct ImGuiRequest {
     //the current pipeline's object stages, and the tags its player camera stages draw by
     const std::vector<PipelineStageTags> *pipelineStages = nullptr;
     const std::vector<std::string> *suggestedTags = nullptr;
+    //what the material being drawn gives an unanimated object on its own, set only while a material panel draws
+    const std::vector<TagEdit> *materialDerivedTags = nullptr;
 
     ImGuiRequest(const glm::mat4 &perspectiveCameraMatrix, const glm::mat4 &perspectiveMatrix,
                  const glm::mat4 &orthogonalMatrix, const uint32_t &screenHeight, const uint32_t &screenWidth,

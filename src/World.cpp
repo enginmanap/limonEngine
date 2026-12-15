@@ -109,7 +109,7 @@ World::World(const std::string &name, PlayerInfo startingPlayerType, InputHandle
                 const FrameResourceHandles* frameResourceHandles, const PackagingCallbacks *packagingCallbacks,
                 LimonAPI *limonAPI)
         : assetManager(assetManager), options(options), profilerSystem(profilerSystem), frameTimeTracker(frameTimeTracker),
-        frameResourceHandles(frameResourceHandles), packagingCallbacks(packagingCallbacks),
+        frameResourceHandles(frameResourceHandles), packagingCallbacks(packagingCallbacks), tagSystem(objects),
         graphicsWrapper(assetManager->getGraphicsWrapper()), worldRenderSource(*this, graphicsWrapper), alHelper(assetManager->getAlHelper()), name(name),
         fontManager(graphicsWrapper), startingPlayer(startingPlayerType) {
     // apiAccessor is an indirection, in case someone wants to use it while construction, we need it first
@@ -1170,17 +1170,21 @@ void World::applyMaterialOverrides(Model *model) {
 
 std::shared_ptr<const Material> World::setModelMeshMaterial(Model *model, size_t meshIndex, const std::shared_ptr<const Material> &material) {
     editor->markMaterialListDirty();
-    return model->setMeshMaterial(meshIndex, material);
+    std::shared_ptr<const Material> materialInUse = model->setMeshMaterial(meshIndex, material);
+    tagSystem.meshMaterialChanged(model);
+    return materialInUse;
 }
 
 void World::loadOverriddenMeshMaterial(Model *model, const std::vector<Model::MeshMaterialOverride> &customisedMeshMaterialList) {
     editor->markMaterialListDirty();
     model->loadOverriddenMeshMaterial(customisedMeshMaterialList);
+    tagSystem.meshMaterialChanged(model);
 }
 
 void World::reloadModelWithFlip(Model *model, const std::string &flipAxes) {
     editor->markMaterialListDirty();//the flip variant's meshes start on the asset's materials
     model->reloadWithFlip(flipAxes);
+    tagSystem.flipChanged(model);
 }
 
 void World::addMaterialOverride(uint64_t baseMaterialHash, const std::shared_ptr<Material> &material) {
@@ -1198,7 +1202,7 @@ void World::addMaterialOverride(uint64_t baseMaterialHash, const std::shared_ptr
 void World::loadModelMaterials(Model *model) {
     std::vector<std::shared_ptr<const Material>> meshMaterials = model->loadMaterials();
     assetManager->getMaterialRegistry().loadMaterial(meshMaterials);
-    model->finishLoadingMaterials();
+    tagSystem.materialsLoaded(model);
 }
 
 void World::resetModelMaterials(Model *model) {
@@ -1245,6 +1249,7 @@ void World::deleteModel(Model *model) {
         entry->nearestModelGroup->markAabbStale();//the model is leaving the world, its box must leave the group's
     }
     savedTagsToConvert.erase(model->getWorldObjectID());//a model added later can get the same id
+    tagSystem.removeObject(model);
     std::vector<Model*>::iterator animatedEntry = std::find(animatedModels.begin(), animatedModels.end(), model);
     if (animatedEntry != animatedModels.end()) {
         *animatedEntry = animatedModels.back();
@@ -1271,7 +1276,7 @@ void World::addModelToWorld(Model *xmlModel) {
     editor->markMaterialListDirty();
     xmlModel->setPendingTransformUploads(&pendingTransformUploads);
     pendingTransformUploads.insert(xmlModel);//anything set before joining the world was never uploaded
-    xmlModel->setRenderTagBits(&renderTagBits);
+    tagSystem.addModel(xmlModel);
     if (xmlModel->isAnimated() && xmlModel->getRigId() == 0) {
         xmlModel->setRigId(getNextRigId());
     }
@@ -1430,7 +1435,7 @@ void World::afterLoadFinished() {
         applyMaterialOverrides(objectIt->second);
     }
     alHelper->setDistanceModel(soundDistanceModel);
-    refreshRenderTagBits();
+    tagSystem.pipelineChanged(*renderPipeline);
     visibilityManager->onPipelineChange();
     for (size_t i = 0; i < onLoadActions.size(); ++i) {
         if(onLoadActions[i]->action == nullptr) {
@@ -1493,12 +1498,12 @@ void World::afterLoadFinished() {
         }
         assetManager->getMaterialRegistry().loadMaterial(meshMaterials);
         for (Model *loadedModel : loadedModels) {
-            loadedModel->finishLoadingMaterials();
+            tagSystem.materialsLoaded(loadedModel);
         }
         for (std::unordered_map<uint32_t, std::vector<std::string>>::iterator savedIt = savedTagsToConvert.begin(); savedIt != savedTagsToConvert.end(); ++savedIt) {
             std::unordered_map<uint32_t, Model *>::iterator objectIt = objects.find(savedIt->first);
             if (objectIt != objects.end()) {
-                objectIt->second->convertSavedTags(savedIt->second);
+                tagSystem.convertSavedTags(objectIt->second, savedIt->second);
             }
         }
         savedTagsToConvert.clear();
@@ -1596,6 +1601,11 @@ void World::removeCameraRig(uint32_t rigID) {
     if (activeCameraRig != nullptr && activeCameraRig->getWorldObjectID() == rigID) {
         activateCameraRig(nullptr);
     }
+    for (const std::unique_ptr<CameraRig> &rig : cameraRigs) {
+        if (rig->getWorldObjectID() == rigID) {
+            tagSystem.removeObject(rig.get());
+        }
+    }
     cameraRigs.erase(
         std::remove_if(cameraRigs.begin(), cameraRigs.end(),
             [rigID](const std::unique_ptr<CameraRig>& rig) { return rig->getWorldObjectID() == rigID; }),
@@ -1603,21 +1613,10 @@ void World::removeCameraRig(uint32_t rigID) {
     unusedIDs.push(rigID);
 }
 
-void World::refreshRenderTagBits() {
-    uint32_t tagCount = 0;
-    if (!renderTagBits.rebuild(renderPipeline->getCameraTagToRenderTagSetMap(), tagCount)) {
-        std::cerr << "Render pipeline with " << tagCount << " object tags was activated, loading and building refuse more than " << RenderTagBits::MAX_TAG_COUNT << "." << std::endl;
-        std::exit(-1);
-    }
-    for (std::unordered_map<uint32_t, Model *>::iterator objectIt = objects.begin(); objectIt != objects.end(); ++objectIt) {
-        objectIt->second->setRenderTagBits(&renderTagBits);
-    }
-}
-
 void World::activateRenderPipeline(const std::shared_ptr<GraphicsPipeline> &pipeline) {
     renderPipeline = pipeline;
     setupRenderForPipeline();
-    refreshRenderTagBits();
+    tagSystem.pipelineChanged(*pipeline);
     visibilityManager->onPipelineChange();
     editor->extractPipelineStages(*pipeline);
 }
@@ -1957,6 +1956,7 @@ bool World::applyPendingLightRemovals() {
         visibilityManager->removeCameras(lightToRemove->getCameras());
         activeLights.erase(std::remove(activeLights.begin(), activeLights.end(), lightToRemove), activeLights.end());
         unusedIDs.push(lightToRemove->getWorldObjectID());
+        tagSystem.removeObject(lightToRemove);
         delete lightToRemove;
     }
     pendingLightRemovals.clear();

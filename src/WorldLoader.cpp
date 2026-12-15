@@ -431,11 +431,7 @@ void WorldLoader::loadObjectTags(World *world, tinyxml2::XMLElement *objectNode,
             if (tagEditNode->GetText() == nullptr) {
                 continue;
             }
-            if (tagEditNode->IntAttribute("Added", 1) != 0) {
-                model->addTag(tagEditNode->GetText());
-            } else {
-                model->removeTag(tagEditNode->GetText());
-            }
+            world->tagSystem.setTagEdit(model, tagEditNode->GetText(), tagEditNode->IntAttribute("Added", 1) != 0);
         }
         return;
     }
@@ -459,7 +455,7 @@ void WorldLoader::loadObjectTags(World *world, tinyxml2::XMLElement *objectNode,
         tinyxml2::XMLElement* customTagNode = customTagsNode->FirstChildElement("CustomTag");
         while (customTagNode != nullptr) {
             if (customTagNode->GetText() != nullptr) {
-                model->addTag(customTagNode->GetText());
+                world->tagSystem.setTagEdit(model, customTagNode->GetText(), true);
             }
             customTagNode = customTagNode->NextSiblingElement("CustomTag");
         }

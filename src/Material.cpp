@@ -12,7 +12,6 @@
 #include <ImGuiHelper.h>
 #include "XMLHelper.h"
 #include "LimonFileSystem.h"
-#include "GameObjects/Model.h"
 #include "Editor/Widgets/TagInput.h"
 #include "Editor/Widgets/StageCoverage.h"
 
@@ -297,9 +296,8 @@ ImGuiResult Material::addImGuiEditorElements(const ImGuiRequest &request) {
         dirty = putRemoveTextureButton(slot) || dirty;
         putTextureColorSpace(slot, slotIndex);
     }
-    //what the material gives an unanimated object on its own, the model panel shows the result for its own case
-    std::vector<TagEdit> derivedTags;
-    Model::addDerivedTags(derivedTags, false, hasAmbientMap(), Model::isMaterialTransparent(*this, false));
+    //the model panel shows the result for its own case. Set by the Editor before every material panel
+    const std::vector<TagEdit> &derivedTags = *request.materialDerivedTags;
     std::vector<TagChip> chips;
     for (const TagEdit &derivedTag : derivedTags) {
         bool removed = false;

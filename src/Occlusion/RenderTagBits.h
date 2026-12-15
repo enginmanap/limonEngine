@@ -10,7 +10,7 @@
 #include "TagMask.h"
 #include "../Utils/HashUtil.h"
 
-//numbers the object tags of one pipeline's stages. Masks made before a rebuild mean nothing after it, World::refreshRenderTagBits redoes every model's
+//numbers the object tags of one pipeline's stages. Masks made before a rebuild mean nothing after it, TagSystem::pipelineChanged redoes every model's
 class RenderTagBits {
     std::unordered_map<uint64_t, uint32_t> bitByTagHash;
 

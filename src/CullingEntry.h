@@ -22,11 +22,11 @@ struct CullingEntry {
     uint32_t rigId = 0;//0 is not animated. Model::getRigId reads it from here
     bool dirtyForFrustum = true;
     bool animated = false;//never changes after the model is constructed
-    bool meshTagsUniform = true;//set by Model::refreshTags. When false, culling checks each mesh's tags, not only the union below
+    bool meshTagsUniform = true;//set by TagSystem. When false, culling checks each mesh's tags, not only the union below
     bool hangsFromBone = false;//the pose pass has to run for it. Model::parentBoneChanged keeps it
     Model* model = nullptr;
     ModelGroup* nearestModelGroup = nullptr;//kept by WorldAPIAccessor::refreshNearestModelGroup on every parent change, culling never walks parents
-    TagMask tagMask;//union of the meshes' tags, Model::refreshTagMasks keeps it. Empty outside a world, nothing culls those
+    TagMask tagMask;//union of the meshes' tags, TagSystem keeps it. Empty outside a world, nothing culls those
     std::vector<MeshMeta*> meshMetaData;//the model owns the MeshMetas, it deletes them
     std::shared_ptr<ModelAsset> modelAsset;//shared between models, read through here, never copied out
 };

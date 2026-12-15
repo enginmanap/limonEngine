@@ -583,6 +583,11 @@ void Editor::resetModelMaterials(Model* model) {
     }
 }
 
+void Editor::fillMaterialDerivedTags(const Material &material) {
+    materialDerivedTags.clear();
+    TagSystem::addDerivedTags(materialDerivedTags, false, material.hasAmbientMap(), TagSystem::isMaterialTransparent(material, false));
+}
+
 void Editor::holdSelectedMaterial(const std::shared_ptr<Material> &material) {
     if (material == heldSelectedMaterial) {
         return;
@@ -690,17 +695,6 @@ void Editor::reseatWorldMeshes(const std::shared_ptr<const Material> &baseMateri
     }
 }
 
-//a texture or tag edit changes the tags of every model on the material
-void Editor::refreshTagsOfMaterialUsers(const std::shared_ptr<const Material> &material) {
-    for (auto objectIt = world->objects.begin(); objectIt != world->objects.end(); ++objectIt) {
-        for (const Model::MeshMeta *meshMeta : objectIt->second->getMeshMetaData()) {
-            if (meshMeta->material == material) {
-                objectIt->second->refreshTags();
-                break;
-            }
-        }
-    }
-}
 
 /**
  * Splits an asset owned material into a world owned one carrying the edit, so the pane never leaves an edit
@@ -770,18 +764,13 @@ void Editor::applyPendingPick() {
         return;
     }
     hasPendingPick = false;
-    if (pickedObject != nullptr) {
-        pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-    }
     if (alteredMaterialEdit.material != nullptr && pendingPickedObject != pickedObject) {
         //selecting away closes the panel. The alteration stands, we just stop tracking it
         releaseAlteredMaterialEdit();
     }
     pickedObject = pendingPickedObject;
     pendingPickedObject = nullptr;
-    if (pickedObject != nullptr) {
-        pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
-    }
+    world->tagSystem.setPickedObject(pickedObject);
 }
 
 void Editor::putPickReferencedObjectButton(GameObject* referencedObject, const std::string& label) {
@@ -855,6 +844,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
 
         if (world->assetManager->getTree()->applyPendingAssetListReload()) {
             world->assetManager->getMaterialRegistry().reresolveLoadedTextures();//a texture added or moved is what a repaired request finds now
+            world->tagSystem.texturesReresolved();
         }
 
         //list available elements
@@ -937,11 +927,8 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                     newModel->getTransformation()->setTranslate(newObjectPosition);
                     world->addModelToWorld(newModel);
                     newModel->getRigidBody()->activate();
-                    if(this->pickedObject != nullptr ) {
-                        this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                    }
                     this->pickedObject = static_cast<GameObject*>(newModel);
-                    this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                    world->tagSystem.setPickedObject(this->pickedObject);
                 }
             }
         }
@@ -953,16 +940,13 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             ImGui::Checkbox("Copy children too", &copyRecursive);
             ImGui::SameLine();
             if (ImGui::Button("Copy Selected object")) {
-                if(this->pickedObject != nullptr ) {
-                    this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                }
                 Model* pickedModel = dynamic_cast<Model*>(this->pickedObject);
                 Model* newModel = dynamic_cast<Model*>(this->copyAttachable(pickedModel, copyRecursive));
                 newModel->getTransformation()->addTranslate(glm::vec3(copyOffsets[0], copyOffsets[1], copyOffsets[2]));
                 world->apiAccessor->refreshBroadphaseAabbs(newModel);//the copy joined the world before this move
 
                 this->pickedObject = static_cast<GameObject*>(newModel);
-                this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                world->tagSystem.setPickedObject(this->pickedObject);
             }
 
         }
@@ -1069,11 +1053,8 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             world->dynamicsWorld->addCollisionObject(to->getGhostObject(), World::CollisionTypes::COLLIDE_TRIGGER_VOLUME | World::CollisionTypes::COLLIDE_EVERYTHING,
                                                     World::CollisionTypes::COLLIDE_PLAYER | World::CollisionTypes::COLLIDE_EVERYTHING);
             world->triggers[to->getWorldObjectID()] = to;
-            if(this->pickedObject != nullptr ) {
-                this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-            }
             this->pickedObject = static_cast<GameObject*>(to);
-            this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+            world->tagSystem.setPickedObject(this->pickedObject);
         }
 
         if (ImGui::CollapsingHeader("Add New Light")) {
@@ -1111,11 +1092,8 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                     Sound* newSound = new Sound(world->getNextObjectID(), world->assetManager, selectedAddSoundAsset->fullPath);
                     newSound->setWorldPosition(newObjectPosition, false);
                     world->addSound(newSound);
-                    if(this->pickedObject != nullptr) {
-                        this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                    }
                     this->pickedObject = newSound;
-                    this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                    world->tagSystem.setPickedObject(this->pickedObject);
                 }
             } else {
                 ImGui::Button("Place Sound at cursor position");
@@ -1836,7 +1814,10 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             holdSelectedMaterial(selectedMaterial);
             if(selectedMaterial != nullptr) {
                 materialSelectedInList = selectedMaterial;//"Switch material" picks this up, no edit involved
+                fillMaterialDerivedTags(*selectedMaterial);
+                this->request->materialDerivedTags = &materialDerivedTags;
                 ImGuiResult materialEditorResult = selectedMaterial->addImGuiEditorElements(*this->request);
+                this->request->materialDerivedTags = nullptr;
                 if (materialEditorResult.materialDirty) {
                     /*
                      * The first changed value is where an asset owned material splits off into a world owned
@@ -1850,7 +1831,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                     //only the frames that changed something can have moved the content, and the last of them
                     //indexes the settled value. Doing it unconditionally took the registry lock every frame
                     materialRegistry.refreshContentIndex(selectedMaterial);
-                    refreshTagsOfMaterialUsers(selectedMaterial);
+                    world->tagSystem.materialEdited(selectedMaterial);
                     materialListDirty = true;//name and textures are what the list shows
                 }
             }
@@ -1879,11 +1860,20 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                                               alteredMaterialEdit.objectID == this->pickedObject->getWorldObjectID())
                                              ? alteredMaterialEdit.material : nullptr;
             this->request->materialSelectedInList = materialSelectedInList;
+            if (this->request->alteredMaterial != nullptr) {
+                fillMaterialDerivedTags(*this->request->alteredMaterial);
+                this->request->materialDerivedTags = &materialDerivedTags;
+            }
             ImGuiResult objectEditorResult = this->pickedObject->addImGuiEditorElements(*this->request);
             this->request->alteredMaterial = nullptr;
             this->request->materialSelectedInList = nullptr;
+            this->request->materialDerivedTags = nullptr;
             if (objectEditorResult.materialDirty) {
                 materialListDirty = true;//the altered material is edited in this pane too
+                world->tagSystem.materialEdited(alteredMaterialEdit.material);
+            }
+            if (!objectEditorResult.editedTag.empty() && this->pickedObject->getTypeID() == GameObject::ObjectTypes::MODEL) {
+                world->tagSystem.applyEditorTagEdit(static_cast<Model *>(this->pickedObject), objectEditorResult.editedTag, objectEditorResult.editedTagAdded);
             }
             if (objectEditorResult.selectedMeshMaterial != nullptr) {
                 //the list is drawn before this, so it picks this up next frame
@@ -2174,6 +2164,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                         cancelAnimationDefinitionFor(this->pickedObject->getWorldObjectID());
                         world->guiElements.erase(this->pickedObject->getWorldObjectID());
                         world->unusedIDs.push(this->pickedObject->getWorldObjectID());
+                        world->tagSystem.removeObject(this->pickedObject);
                         delete this->pickedObject;
                         this->pickedObject = nullptr;
                     }
@@ -2191,6 +2182,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                     if(objectEditorResult.remove) {
                         uint32_t soundID = this->pickedObject->getWorldObjectID();
                         Sound* s = dynamic_cast<Sound*>(this->pickedObject);
+                        world->tagSystem.removeObject(this->pickedObject);
                         this->pickedObject = nullptr;
                         if(s != nullptr) {
                             s->stop();
@@ -2609,11 +2601,8 @@ void Editor::buildTreeFromAllGameObjects() {
                 }
 
                 if (ImGui::IsItemClicked()) {
-                    if(this->pickedObject != nullptr ) {
-                        this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                    }
                     this->pickedObject = currentObject;
-                    this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                    world->tagSystem.setPickedObject(this->pickedObject);
                 }
             }
         }
@@ -2652,11 +2641,8 @@ void Editor::buildTreeFromAllGameObjects() {
                     }
                     ImGui::TreeNodeEx((*guiElement)->getName().c_str(), leafFlags | (((*guiElement)->getWorldObjectID() == this->pickedObjectID) ? ImGuiTreeNodeFlags_Selected : 0));
                     if (ImGui::IsItemClicked()) {
-                        if(this->pickedObject != nullptr ) {
-                            this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                        }
                         this->pickedObject = *guiElement;
-                        this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                        world->tagSystem.setPickedObject(this->pickedObject);
                     }
                 }
                 ImGui::TreePop();
@@ -2682,11 +2668,8 @@ void Editor::buildTreeFromAllGameObjects() {
                 }
                 ImGui::TreeNodeEx(currentObject->getName().c_str(), leafFlags | ((currentObject->getWorldObjectID() == this->pickedObjectID) ? ImGuiTreeNodeFlags_Selected : 0));
                 if (ImGui::IsItemClicked()) {
-                    if(this->pickedObject != nullptr ) {
-                        this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                    }
                     this->pickedObject = currentObject;
-                    this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                    world->tagSystem.setPickedObject(this->pickedObject);
                 }
             }
         }
@@ -2713,11 +2696,8 @@ void Editor::buildTreeFromAllGameObjects() {
             bool isSelected = currentSound->getWorldObjectID() == this->pickedObjectID;
             ImGui::TreeNodeEx(currentSound->getName().c_str(), leafFlags | (isSelected ? ImGuiTreeNodeFlags_Selected : 0));
             if(ImGui::IsItemClicked()) {
-                if(this->pickedObject != nullptr) {
-                    this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                }
                 this->pickedObject = currentSound;
-                this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                world->tagSystem.setPickedObject(this->pickedObject);
             }
         }
         ImGui::TreePop();
@@ -2793,11 +2773,8 @@ void Editor::buildTreeFromAllGameObjects() {
             std::string label = cameraRig->getName() + (isActive ? " (active)" : "") + "##CamRig" + std::to_string(cameraRig->getWorldObjectID());
             ImGui::TreeNodeEx(label.c_str(), leafFlags | (isSelected ? ImGuiTreeNodeFlags_Selected : 0));
             if (ImGui::IsItemClicked()) {
-                if(this->pickedObject != nullptr) {
-                    this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                }
                 this->pickedObject = cameraRig.get();
-                this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                world->tagSystem.setPickedObject(this->pickedObject);
             }
             if(isActive) {
                 ImGui::EndDisabled();
@@ -2836,11 +2813,8 @@ void Editor::buildTreeFromAllGameObjects() {
                 ImGui::TreeNodeEx((childObject->getName() + "##PlayerChild" + std::to_string(childObject->getWorldObjectID())).c_str(),
                                   leafFlags | (isChildSelected ? ImGuiTreeNodeFlags_Selected : 0));
                 if(ImGui::IsItemClicked()) {
-                    if(this->pickedObject != nullptr) {
-                        this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                    }
                     this->pickedObject = childObject;
-                    this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                    world->tagSystem.setPickedObject(this->pickedObject);
                 }
             }
         }
@@ -2849,11 +2823,8 @@ void Editor::buildTreeFromAllGameObjects() {
             std::string rigLabel = world->activeCameraRig->getName() + " (active)##PlayerCamRig" + std::to_string(world->activeCameraRig->getWorldObjectID());
             ImGui::TreeNodeEx(rigLabel.c_str(), leafFlags | (rigSelected ? ImGuiTreeNodeFlags_Selected : 0));
             if(ImGui::IsItemClicked()) {
-                if(this->pickedObject != nullptr) {
-                    this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                }
                 this->pickedObject = world->activeCameraRig;
-                this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                world->tagSystem.setPickedObject(this->pickedObject);
                 this->pickedObjectID = this->pickedObject->getWorldObjectID();
             }
         } else {
@@ -2891,11 +2862,8 @@ void Editor::createObjectTreeRecursive(Attachable *attachable, uint32_t pickedOb
         ImGui::SetScrollHereY();
     }
     if (ImGui::IsItemClicked()) {
-        if(this->pickedObject != nullptr ) {
-            this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-        }
         this->pickedObject = gameObjectOfSame;
-        this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+        world->tagSystem.setPickedObject(this->pickedObject);
     }
     if(isNodeOpen){
        for (auto iterator = attachable->getChildren().begin(); iterator != attachable->getChildren().end(); ++iterator) {
@@ -2923,11 +2891,8 @@ void Editor::createObjectTreeRecursive(Attachable *attachable, uint32_t pickedOb
                        ImGui::SetScrollHereY();
                    }
                    if (ImGui::IsItemClicked()) {
-                       if(this->pickedObject != nullptr ) {
-                           this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-                       }
                        this->pickedObject = currentObject;
-                       this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+                       world->tagSystem.setPickedObject(this->pickedObject);
                    }
                }
            }
@@ -3351,11 +3316,8 @@ void Editor::addGUITextControls() {
                 glm::vec2(world->options->getScreenWidth() / 2.0f, world->options->getScreenHeight() / 2.0f), 0.0f);
         world->guiElements[guiText->getWorldObjectID()] = guiText;
         world->guiLayers[selectedLayerIndex]->addGuiElement(guiText);
-        if(this->pickedObject != nullptr ) {
-            this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-        }
         this->pickedObject = guiText;
-        this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+        world->tagSystem.setPickedObject(this->pickedObject);
     }
 }
 
@@ -3404,11 +3366,8 @@ void Editor::addGUIImageControls() {
                     glm::vec2(world->options->getScreenWidth() / 2.0f, world->options->getScreenHeight() / 2.0f), 0.0f);
             world->guiElements[guiImage->getWorldObjectID()] = guiImage;
             world->guiLayers[selectedLayerIndex]->addGuiElement(guiImage);
-            if(this->pickedObject != nullptr ) {
-                this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-            }
             this->pickedObject = guiImage;
-            this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);        }
+            world->tagSystem.setPickedObject(this->pickedObject);        }
     }
 }
 
@@ -3529,11 +3488,8 @@ void Editor::addGUIButtonControls() {
             world->guiElements[guiButton->getWorldObjectID()] = guiButton;
             world->guiLayers[selectedLayerIndex]->addGuiElement(guiButton);
 
-            if(this->pickedObject != nullptr ) {
-                this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-            }
             this->pickedObject = guiButton;
-            this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+            world->tagSystem.setPickedObject(this->pickedObject);
         }
     }
 }
@@ -3598,11 +3554,8 @@ void Editor::addGUIAnimationControls() {
              guiAnimation->set2dWorldTransform(glm::vec2(world->options->getScreenWidth() / 2.0f, world->options->getScreenHeight() / 2.0f), 0.0f);
              world->guiElements[guiAnimation->getWorldObjectID()] = guiAnimation;
              world->guiLayers[selectedLayerIndex]->addGuiElement(guiAnimation);
-             if(this->pickedObject != nullptr ) {
-                 this->pickedObject->removeTag(HardCodedTags::PICKED_OBJECT);
-             }
              this->pickedObject = guiAnimation;
-             this->pickedObject->addTag(HardCodedTags::PICKED_OBJECT);
+             world->tagSystem.setPickedObject(this->pickedObject);
          }
      }
 }

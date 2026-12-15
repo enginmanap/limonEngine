@@ -18,6 +18,7 @@
 #include "Editor/ImGuiRequest.h"
 #include "Editor/EditorCommand.h"
 #include "Editor/Widgets/StageCoverage.h"
+#include "Utils/TagEdits.h"
 #include "limonAPI/LimonTypes.h"
 #include "limonAPI/Options.h"
 
@@ -54,7 +55,6 @@ class Editor {
 
     //points every mesh in this world that uses baseMaterial at overrideMaterial
     void reseatWorldMeshes(const std::shared_ptr<const Material> &baseMaterial, const std::shared_ptr<Material> &overrideMaterial);
-    void refreshTagsOfMaterialUsers(const std::shared_ptr<const Material> &material);
 
     //splits an asset owned material off into a world owned one carrying the edit, on the first dirty frame
     std::shared_ptr<Material> ensureWorldOwnedMaterial(const std::shared_ptr<Material> &material);
@@ -90,6 +90,8 @@ class Editor {
     //held while selected, a material no mesh shows has no slot to edit
     std::shared_ptr<Material> heldSelectedMaterial = nullptr;
     void holdSelectedMaterial(const std::shared_ptr<Material> &material);
+    std::vector<TagEdit> materialDerivedTags;//the request points at it while a material panel draws
+    void fillMaterialDerivedTags(const Material &material);
 
     //the material list's own copy of the registry, rebuilt only when the registry's version moves
     std::vector<std::pair<uint32_t, std::shared_ptr<Material>>> materialsSnapshot;

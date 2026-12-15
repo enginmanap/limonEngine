@@ -86,217 +86,6 @@ Model::Model(uint32_t objectID,  std::shared_ptr<AssetManager> assetManager, con
         //for animated bodies, setup the first frame
         this->setupForTime(0);
     }
-
-    refreshTags();
-}
-
-void Model::addDerivedTags(std::vector<TagEdit> &tags, bool animated, bool ambient, bool transparent) {
-    if (animated && !ambient) {
-        TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_ANIMATED);
-    }
-    if (transparent) {
-        TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_TRANSPARENT);
-        TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_NON_OCCLUDER);
-    }
-    if (!animated && !transparent && !ambient) {
-        TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_BASIC);
-    }
-    if (ambient) {
-        TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_AMBIENT);
-    }
-}
-
-bool Model::isPlayerAttachmentTag(uint64_t tagHash) {
-    static const uint64_t playerBasicTag = HashUtil::hashString(HardCodedTags::OBJECT_PLAYER_BASIC);
-    static const uint64_t playerAnimatedTag = HashUtil::hashString(HardCodedTags::OBJECT_PLAYER_ANIMATED);
-    static const uint64_t playerTransparentTag = HashUtil::hashString(HardCodedTags::OBJECT_PLAYER_TRANSPARENT);
-    return tagHash == playerBasicTag || tagHash == playerAnimatedTag || tagHash == playerTransparentTag;
-}
-
-//a mesh made transparent by a tag edit, not by its texture, is seen through just the same, so it doesn't occlude
-//either. Only an edit that removes non_occluder itself keeps it out
-static void addNonOccluderForTransparentTag(std::vector<TagEdit> &meshTags, const std::vector<TagEdit> &materialEdits, const std::vector<TagEdit> &modelEdits) {
-    static const uint64_t transparentTag = HashUtil::hashString(HardCodedTags::OBJECT_MODEL_TRANSPARENT);
-    static const uint64_t nonOccluderTag = HashUtil::hashString(HardCodedTags::OBJECT_MODEL_NON_OCCLUDER);
-    if (!TagEdits::contains(meshTags, transparentTag) || TagEdits::contains(meshTags, nonOccluderTag)) {
-        return;
-    }
-    for (const std::vector<TagEdit>* edits : {&materialEdits, &modelEdits}) {
-        for (const TagEdit &edit : *edits) {
-            if (edit.hash == nonOccluderTag && !edit.added) {
-                return;
-            }
-        }
-    }
-    TagEdits::addUnique(meshTags, HardCodedTags::OBJECT_MODEL_NON_OCCLUDER, nonOccluderTag);
-}
-
-void Model::resolveMeshTags(const Material *material, bool animated, bool underPlayer, std::vector<TagEdit> &meshTags) const {
-    static const std::vector<TagEdit> noEdits;
-    const std::vector<TagEdit> &materialEdits = material != nullptr ? material->getTagEdits() : noEdits;
-    if (material != nullptr) {
-        addDerivedTags(meshTags, animated, material->hasAmbientMap(), isMaterialTransparent(*material, animated));
-        TagEdits::apply(materialEdits, meshTags);
-    } else {
-        addDerivedTags(meshTags, animated, false, false);
-    }
-    TagEdits::addUnique(meshTags, this->mass > 0 ? HardCodedTags::OBJECT_MODEL_PHYSICAL : HardCodedTags::OBJECT_MODEL_STATIC);
-    TagEdits::apply(tagEdits, meshTags);
-    addNonOccluderForTransparentTag(meshTags, materialEdits, tagEdits);
-    if (underPlayer) {
-        //mirrors the kind tag, so removing basic_model_object opts the mesh out of basic_player_attachment too
-        if (TagEdits::contains(meshTags, HashUtil::hashString(HardCodedTags::OBJECT_MODEL_BASIC))) {
-            TagEdits::addUnique(meshTags, HardCodedTags::OBJECT_PLAYER_BASIC);
-        }
-        if (TagEdits::contains(meshTags, HashUtil::hashString(HardCodedTags::OBJECT_MODEL_ANIMATED))) {
-            TagEdits::addUnique(meshTags, HardCodedTags::OBJECT_PLAYER_ANIMATED);
-        }
-        if (TagEdits::contains(meshTags, HashUtil::hashString(HardCodedTags::OBJECT_MODEL_TRANSPARENT))) {
-            TagEdits::addUnique(meshTags, HardCodedTags::OBJECT_PLAYER_TRANSPARENT);
-        }
-        TagEdits::apply(tagEdits, meshTags);//again, a player tag the object removed stays removed
-    }
-}
-
-void Model::refreshTags() {
-    const bool animated = isAnimated();
-    const Attachable *root = this;
-    while (root->getParentObject() != nullptr) {
-        root = root->getParentObject();
-    }
-    //attaching only ever finds the starting player, so any player root is that one
-    const bool underPlayer = dynamic_cast<const Player *>(root) != nullptr;
-    std::vector<TagEdit> unionTags;
-    std::vector<TagEdit> meshTags;
-    cullingEntry->meshTagsUniform = true;
-    for (MeshMeta *meshMeta : cullingEntry->meshMetaData) {
-        meshTags.clear();
-        resolveMeshTags(meshMeta->material.get(), animated, underPlayer, meshTags);
-        meshMeta->tagHashes.clear();
-        for (const TagEdit &meshTag : meshTags) {
-            meshMeta->tagHashes.push_back(meshTag.hash);
-            TagEdits::addUnique(unionTags, meshTag.text, meshTag.hash);
-        }
-        //same tags in another order counts as differing, that only costs the per mesh check
-        if (meshMeta->tagHashes != cullingEntry->meshMetaData[0]->tagHashes) {
-            cullingEntry->meshTagsUniform = false;
-        }
-    }
-    if (cullingEntry->meshMetaData.empty()) {
-        resolveMeshTags(nullptr, animated, underPlayer, unionTags);//nothing to render, but the API still reads the tags
-    }
-    std::vector<HashUtil::HashedString> hashedTags;
-    hashedTags.reserve(unionTags.size());
-    for (const TagEdit &unionTag : unionTags) {
-        hashedTags.emplace_back(unionTag.text);
-    }
-    replaceTags(hashedTags);
-    refreshTagMasks();
-    setDirtyForFrustum();
-}
-
-void Model::refreshTagMasks() {
-    if (renderTagBits == nullptr) {
-        cullingEntry->tagMask = TagMask();
-        for (MeshMeta *meshMeta : cullingEntry->meshMetaData) {
-            meshMeta->tagMask = TagMask();
-        }
-        return;
-    }
-    cullingEntry->tagMask = renderTagBits->maskOf(getTags());
-    for (MeshMeta *meshMeta : cullingEntry->meshMetaData) {
-        meshMeta->tagMask = renderTagBits->maskOf(meshMeta->tagHashes);
-    }
-}
-
-void Model::addModelLevelDerivedTags(std::vector<TagEdit> &derivedTags) const {
-    //what the model level rules gave before routing went per mesh, only for reading maps saved with <Tags>
-    const bool animated = isAnimated();
-    bool hasUntouchedMesh = false;
-    bool hasEditedMesh = false;
-    bool untouchedAmbient = false;
-    bool untouchedTransparent = false;
-    for (const MeshMeta *meshMeta : cullingEntry->meshMetaData) {
-        if (meshMeta->material == nullptr) {
-            continue;
-        }
-        const Material &material = *meshMeta->material;
-        const bool meshTransparent = isMaterialTransparent(material, animated);
-        if (material.getTagEdits().empty()) {
-            hasUntouchedMesh = true;
-            untouchedAmbient = untouchedAmbient || material.hasAmbientMap();
-            untouchedTransparent = untouchedTransparent || meshTransparent;
-            continue;
-        }
-        hasEditedMesh = true;
-        std::vector<TagEdit> meshTags;
-        addDerivedTags(meshTags, animated, material.hasAmbientMap(), meshTransparent);
-        TagEdits::apply(material.getTagEdits(), meshTags);
-        for (const TagEdit &meshTag : meshTags) {
-            TagEdits::addUnique(derivedTags, meshTag.text, meshTag.hash);
-        }
-    }
-    if (hasUntouchedMesh || !hasEditedMesh) {
-        addDerivedTags(derivedTags, animated, untouchedAmbient, untouchedTransparent);
-    }
-    TagEdits::addUnique(derivedTags, this->mass > 0 ? HardCodedTags::OBJECT_MODEL_PHYSICAL : HardCodedTags::OBJECT_MODEL_STATIC);
-}
-
-void Model::convertSavedTags(const std::vector<std::string> &savedTags) {
-    tagEdits.clear();
-    //against the old rules, the new per mesh union of a mixed model has basic, and the saved list doesn't
-    std::vector<TagEdit> derivedTags;
-    addModelLevelDerivedTags(derivedTags);
-    std::vector<TagEdit> saved;
-    for (const std::string &savedTag : savedTags) {
-        TagEdits::addUnique(saved, savedTag);
-    }
-    /*
-     * The old loader moved basic<->transparent to what the materials say now, a removed one stayed removed.
-     * Same here before the diff, or a list saved before the asset changed would pin the old kind as an edit
-     */
-    const uint64_t basicTag = HashUtil::hashString(HardCodedTags::OBJECT_MODEL_BASIC);
-    const uint64_t transparentTag = HashUtil::hashString(HardCodedTags::OBJECT_MODEL_TRANSPARENT);
-    const uint64_t ambientTag = HashUtil::hashString(HardCodedTags::OBJECT_MODEL_AMBIENT);
-    const uint64_t nonOccluderTag = HashUtil::hashString(HardCodedTags::OBJECT_MODEL_NON_OCCLUDER);
-    const bool transparent = TagEdits::contains(derivedTags, transparentTag);
-    const bool savedBasic = TagEdits::contains(saved, basicTag);
-    const bool savedTransparent = TagEdits::contains(saved, transparentTag);
-    const bool savedAmbient = TagEdits::contains(saved, ambientTag);
-    if (transparent && !savedTransparent && (savedBasic || savedAmbient)) {
-        TagEdits::addUnique(saved, HardCodedTags::OBJECT_MODEL_TRANSPARENT);
-        TagEdits::addUnique(saved, HardCodedTags::OBJECT_MODEL_NON_OCCLUDER);
-        TagEdits::erase(saved, basicTag);
-    } else if (!transparent && savedTransparent) {
-        if (!savedAmbient) {
-            TagEdits::addUnique(saved, HardCodedTags::OBJECT_MODEL_BASIC);
-        }
-        TagEdits::erase(saved, transparentTag);
-        TagEdits::erase(saved, nonOccluderTag);
-    }
-    //player attachment tags were always rebuilt at attach, a saved one never stuck
-    for (const TagEdit &savedTag : saved) {
-        if (!isPlayerAttachmentTag(savedTag.hash) && !TagEdits::contains(derivedTags, savedTag.hash)) {
-            TagEdits::set(tagEdits, savedTag.text, true);
-        }
-    }
-    for (const TagEdit &derivedTag : derivedTags) {
-        if (!isPlayerAttachmentTag(derivedTag.hash) && !TagEdits::contains(saved, derivedTag.hash)) {
-            TagEdits::set(tagEdits, derivedTag.text, false);
-        }
-    }
-    refreshTags();
-}
-
-void Model::copyTagEditsFrom(const Model &otherModel) {
-    static const uint64_t pickedObjectTag = HashUtil::hashString(HardCodedTags::PICKED_OBJECT);
-    tagEdits.clear();
-    for (const TagEdit &otherEdit : otherModel.tagEdits) {
-        if (otherEdit.hash != pickedObjectTag) {//the copy is not the selected object, the original is
-            tagEdits.push_back(otherEdit);
-        }
-    }
-    refreshTags();
 }
 
 void Model::setupForTime(uint32_t time) {
@@ -743,12 +532,10 @@ bool Model::fillObjects(tinyxml2::XMLDocument &document, tinyxml2::XMLElement *o
     //Written even when empty, an object without the element is read as an old map with <Tags>
     tinyxml2::XMLElement *tagEditsNode = document.NewElement("TagEdits");
     for (const TagEdit &tagEdit : tagEdits) {
-        if (tagEdit.text != HardCodedTags::PICKED_OBJECT) {//editor selection, it is not part of the object
-            tinyxml2::XMLElement *tagEditNode = document.NewElement("TagEdit");
-            tagEditNode->SetAttribute("Added", tagEdit.added ? 1 : 0);
-            tagEditNode->SetText(tagEdit.text.c_str());
-            tagEditsNode->InsertEndChild(tagEditNode);
-        }
+        tinyxml2::XMLElement *tagEditNode = document.NewElement("TagEdit");
+        tagEditNode->SetAttribute("Added", tagEdit.added ? 1 : 0);
+        tagEditNode->SetText(tagEdit.text.c_str());
+        tagEditsNode->InsertEndChild(tagEditNode);
     }
     objectElement->InsertEndChild(tagEditsNode);
     return true;
@@ -1323,27 +1110,14 @@ ImGuiResult Model::addImGuiEditorElements(const ImGuiRequest &request) {
         chips.push_back(chip);
     }
     for (const TagEdit &tagEdit : tagEdits) {
-        if (!tagEdit.added && tagEdit.hash != pickedObjectTag) {
+        if (!tagEdit.added) {
             chips.push_back(TagChip{tagEdit.text, TagChip::Kind::REMOVED, "Removed by this object"});
         }
     }
     TagInputResult tagResult = TagInput::draw("##ModelTags", chips, request.knownTags);
     if (tagResult.action != TagInputResult::Action::NONE) {
-        //drop the edit first, so the object only keeps one if the meshes don't already give the wanted result
-        const uint64_t tagHash = HashUtil::hashString(tagResult.tag);
-        TagEdits::erase(tagEdits, tagHash);
-        refreshTags();
-        uint32_t meshCountWithTag = cullingEntry->meshMetaData.empty() && hasTag(tagHash) ? 1 : 0;
-        for (const MeshMeta *meshMeta : cullingEntry->meshMetaData) {
-            if (std::find(meshMeta->tagHashes.begin(), meshMeta->tagHashes.end(), tagHash) != meshMeta->tagHashes.end()) {
-                meshCountWithTag++;
-            }
-        }
-        if (tagResult.action == TagInputResult::Action::ADD && meshCountWithTag < totalMeshCount) {
-            addTag(tagResult.tag);
-        } else if (tagResult.action == TagInputResult::Action::REMOVE && meshCountWithTag > 0) {
-            removeTag(tagResult.tag);
-        }
+        result.editedTag = tagResult.tag;
+        result.editedTagAdded = tagResult.action == TagInputResult::Action::ADD;
     }
     int32_t meshToSelect = -1;//the material section below opens with this mesh picked
     if (request.pipelineStages != nullptr) {
@@ -1471,7 +1245,6 @@ ImGuiResult Model::addImGuiEditorElements(const ImGuiRequest &request) {
             }
             if (request.alteredMaterial != nullptr) {
                 if (request.alteredMaterial->addImGuiEditorElements(request).materialDirty) {
-                    refreshTags();
                     result.materialDirty = true;
                 }
                 if (ImGui::Button("Revert##materialAlterInModel")) {
@@ -1714,7 +1487,7 @@ Model::Model(const Model &otherModel, uint32_t objectID, CullingEntry* cullingEn
         this->setPlayerStepOnSound(std::make_shared<Sound>(0, assetManager, otherModel.stepOnSound->getName()));
     }
 
-    this->copyTagEditsFrom(otherModel);
+    this->tagEdits = otherModel.tagEdits;
 
     //same asset means same mesh order, so the index is exact. Names are not unique
     if (cullingEntry->meshMetaData.size() != otherModel.cullingEntry->meshMetaData.size()) {
@@ -1891,7 +1664,6 @@ std::shared_ptr<const Material> Model::setMeshMaterial(size_t meshIndex, std::sh
     }
     releaseOwnedMeshMaterial(meshIndex);
     meshMeta->material = materialToUse;
-    refreshTags();
     return materialToUse;
 }
 
@@ -1907,10 +1679,6 @@ std::vector<std::shared_ptr<const Material>> Model::loadMaterials() {
         }
     }
     return meshMaterials;
-}
-
-void Model::finishLoadingMaterials() {
-    refreshTags();//the texels are loaded now
 }
 
 std::shared_ptr<Material> Model::getAssetMeshMaterial(size_t meshIndex) const {
@@ -2005,19 +1773,6 @@ void Model::reloadPhysicsShape() {
     rigidBody->setMassProps(this->mass, fallInertia);
     rigidBody->updateInertiaTensor();
     rigidBody->activate();
-
-    refreshTags();//static<->physical follow the mass
-}
-
-bool Model::isMaterialTransparent(const Material &material, bool animated) {
-    if (animated) {
-        return false;//no stage renders animated transparent models
-    }
-    if (material.hasOpacityMap()) {
-        return true;
-    }
-    //no texels before admission, finishLoadingMaterials refreshes again
-    return material.hasDiffuseMap() && material.isLoaded() && material.getDiffuseTexture()->hasTransparentTexels();
 }
 
 void Model::convertAssetToLimon(std::set<std::vector<std::string>> &convertedModels [[gnu::unused]]) {

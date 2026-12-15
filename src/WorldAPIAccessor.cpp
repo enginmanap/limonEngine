@@ -369,6 +369,7 @@ bool WorldAPIAccessor::removeGuiElement(uint32_t guiElementID) {
         world->onLoadAnimations.erase(temp);
 
         world->guiElements.erase(guiElementID);
+        world->tagSystem.removeObject(dynamic_cast<GameObject *>(temp));
         delete temp;
         return true;
     }
@@ -511,7 +512,8 @@ bool WorldAPIAccessor::addObjectTagAPI(uint32_t objectID, const std::string &tag
         return false;
     }
     world->editor->addKnownTag(tag);
-    return model->addTag(tag);
+    world->tagSystem.setTagEdit(model, tag, true);
+    return true;
 }
 
 bool WorldAPIAccessor::removeObjectTagAPI(uint32_t objectID, const std::string &tag) {
@@ -520,7 +522,8 @@ bool WorldAPIAccessor::removeObjectTagAPI(uint32_t objectID, const std::string &
         return false;
     }
     world->editor->addKnownTag(tag);
-    return model->removeTag(tag);
+    world->tagSystem.setTagEdit(model, tag, false);
+    return true;
 }
 
 std::vector<std::string> WorldAPIAccessor::getObjectTagsAPI(uint32_t objectID) const {
@@ -573,7 +576,7 @@ void WorldAPIAccessor::attach(Attachable *child, Attachable *parent, int32_t bon
     //A root getting its first child still holds -1
     setOwnHierarchyRootIndex(root, rootIndex);
     setHierarchyRootIndex(child, rootIndex);
-    refreshPlayerAttachmentTags(child);
+    world->tagSystem.hierarchyChanged(child);
     refreshBroadphaseAabbs(child);//attaching at a local offset moves the child, and a static parent doesn't re-add it
     refreshNearestModelGroup(child);
 }
@@ -591,18 +594,8 @@ void WorldAPIAccessor::detach(Attachable *child) {
     }
     GameObject* childObject = dynamic_cast<GameObject*>(child);
     setHierarchyRootIndex(child, childObject != nullptr && child->hasChildren() ? static_cast<int>(childObject->getWorldObjectID()) : -1);
-    refreshPlayerAttachmentTags(child);
+    world->tagSystem.hierarchyChanged(child);
     refreshNearestModelGroup(child);
-}
-
-void WorldAPIAccessor::refreshPlayerAttachmentTags(Attachable *subtreeRoot) {
-    Model* model = dynamic_cast<Model*>(subtreeRoot);
-    if(model != nullptr) {
-        model->refreshTags();//the root changed for the whole subtree
-    }
-    for(Attachable* child : subtreeRoot->getChildren()) {
-        refreshPlayerAttachmentTags(child);
-    }
 }
 
 WorldAPIAccessor::BodyTypes WorldAPIAccessor::calculateBodyType(const Model *model) const {
@@ -761,6 +754,7 @@ bool WorldAPIAccessor::changeModelMass(uint32_t objectID, float newMass) {
     }
 
     model->reloadPhysicsShape();
+    world->tagSystem.massChanged(model);
 
     if (connected) {
         world->connectModelToPhysics(model);
@@ -811,6 +805,7 @@ bool WorldAPIAccessor::removeTriggerObject(uint32_t triggerobjectID) {
     if(world->triggers.find(triggerobjectID) != world->triggers.end()) {
         TriggerObject* objectToRemove = world->triggers[triggerobjectID];
         world->dynamicsWorld->removeCollisionObject(objectToRemove->getGhostObject());
+        world->tagSystem.removeObject(objectToRemove);
         delete world->triggers[triggerobjectID];
         world->triggers.erase(triggerobjectID);
         world->unusedIDs.push(triggerobjectID);
@@ -1822,6 +1817,7 @@ bool WorldAPIAccessor::removeParticleEmitter(uint32_t emitterID) {
     if(emitterIT == world->emitters.end()) {
         return false;
     }
+    world->tagSystem.removeObject(emitterIT->second.get());
     world->emitters.erase(emitterIT);
     return true;
 }

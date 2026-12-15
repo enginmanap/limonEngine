@@ -39,7 +39,7 @@ void VisibilityManager::start() {
     } else {
         if(visibilityThreadPool.empty()) {
             for (auto &cameraVisibility: cullingResults) {
-                VisibilityRequest* request = new VisibilityRequest(cameraVisibility.first, &world->cullingEntries, &world->renderTagBits, world->getStartingPlayer(), cameraVisibility.second, world->currentPlayer->getPosition(), world->options, &cullingBarrier, cameraVisibility.first->getName());
+                VisibilityRequest* request = new VisibilityRequest(cameraVisibility.first, &world->cullingEntries, &world->tagSystem.getRenderTagBits(), world->getStartingPlayer(), cameraVisibility.second, world->currentPlayer->getPosition(), world->options, &cullingBarrier, cameraVisibility.first->getName());
                 visibilityThreadPool[request] = nullptr;
             }
         }
@@ -86,7 +86,7 @@ void VisibilityManager::addCamera(Camera* camera) {
     // fillVisibleObjectsUsingTags processes this camera. During initial load the pool is empty and start()
     // creates the threads.
     if (!visibilityThreadPool.empty()) {
-        VisibilityRequest* request = new VisibilityRequest(camera, &world->cullingEntries, &world->renderTagBits, world->getStartingPlayer(), tagMap,
+        VisibilityRequest* request = new VisibilityRequest(camera, &world->cullingEntries, &world->tagSystem.getRenderTagBits(), world->getStartingPlayer(), tagMap,
                                                            world->currentPlayer->getPosition(),
                                                            world->options, &cullingBarrier, camera->getName());
         if (multiThreadedCulling) {
@@ -213,7 +213,7 @@ void VisibilityManager::fillVisibleObjectsUsingTags() {
 std::map<VisibilityRequest*, SDL2MultiThreading::InternalThread*> VisibilityManager::occlusionThreadManager() {
     std::map<VisibilityRequest*, SDL2MultiThreading::InternalThread*> visibilityProcessing;
     for (auto &cameraVisibility: cullingResults) {
-        VisibilityRequest* request = new VisibilityRequest(cameraVisibility.first, &world->cullingEntries, &world->renderTagBits, world->getStartingPlayer(), cameraVisibility.second, world->currentPlayer->getPosition(), world->options, &cullingBarrier, cameraVisibility.first->getName());
+        VisibilityRequest* request = new VisibilityRequest(cameraVisibility.first, &world->cullingEntries, &world->tagSystem.getRenderTagBits(), world->getStartingPlayer(), cameraVisibility.second, world->currentPlayer->getPosition(), world->options, &cullingBarrier, cameraVisibility.first->getName());
         SDL2MultiThreading::InternalThread* thread = new SDL2MultiThreading::InternalThread(
             request->camera->getName(),
             [request]() { VisibilityManager::staticOcclusionThread(request); }
