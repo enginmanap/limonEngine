@@ -6,6 +6,8 @@
 #include "GameObjects/GUIText.h"
 #include "GameObjects/GUIImage.h"
 #include "GameObjects/GUIButton.h"
+#include "GameObjects/GUIAnimation.h"
+#include "GameObjects/SkyBox.h"
 #include "GUI/GUITextBase.h"
 #include "GUI/GUILayer.h"
 #include "GameObjects/TriggerObject.h"
@@ -314,15 +316,17 @@ uint32_t WorldAPIAccessor::addGuiText(const std::string &fontFilePath, uint32_t 
     if (!FileAccessPolicy::isAllowed(fontFilePath)) {
         return 0;
     }
+    return addGuiTextInternal(fontFilePath, fontSize, name, text, color, position, rotation, world->apiGUILayer);
+}
+
+uint32_t WorldAPIAccessor::addGuiTextInternal(const std::string &fontFilePath, uint32_t fontSize, const std::string &name,
+                                              const std::string &text, const glm::vec3 &color,
+                                              const glm::vec2 &position, float rotation, GUILayer *layer) {
     GUIText* tr = new GUIText(world->graphicsWrapper, world->getNextObjectID(), name, world->fontManager.getFont(fontFilePath, fontSize),
                               text, color);
-    glm::vec2 screenPosition;
-    screenPosition.x = position.x * world->options->getScreenWidth();
-    screenPosition.y = position.y * world->options->getScreenHeight();
-
-    tr->set2dWorldTransform(screenPosition, rotation);
+    tr->set2dWorldTransform(toScreenPosition(position), rotation);
     world->guiElements[tr->getWorldObjectID()] = tr;
-    world->apiGUILayer->addGuiElement(tr);
+    layer->addGuiElement(tr);
     return tr->getWorldObjectID();
 }
 
@@ -331,21 +335,50 @@ uint32_t WorldAPIAccessor::addGuiImageAPI(const std::string &imageFilePath, cons
     if (!FileAccessPolicy::isAllowed(imageFilePath)) {
         return 0;
     }
-    GUIImage* guiImage =new GUIImage(world->getNextObjectID(), world->options, world->assetManager, name, imageFilePath);
-
-    glm::vec2 screenPosition;
-    screenPosition.x = position.x * world->options->getScreenWidth();
-    screenPosition.y = position.y * world->options->getScreenHeight();
-
+    uint32_t guiImageID = addGuiImageInternal(imageFilePath, name, GLMConverter::LimonToGLM(position), rotation, world->apiGUILayer);
     glm::vec2 screenScale;
     screenScale.x = scale.x * world->options->getScreenWidth() / 2;
     screenScale.y = scale.y * world->options->getScreenHeight() / 2;
+    static_cast<GUIImage*>(world->guiElements[guiImageID])->setScale(screenScale);
+    return guiImageID;
+}
 
-    guiImage->setScale(screenScale);
-    guiImage->set2dWorldTransform(screenPosition, rotation);
+uint32_t WorldAPIAccessor::addGuiImageInternal(const std::string &imageFilePath, const std::string &name,
+                                               const glm::vec2 &position, float rotation, GUILayer *layer) {
+    GUIImage* guiImage = new GUIImage(world->getNextObjectID(), world->options, world->assetManager, name, imageFilePath);//sized to the image
+    guiImage->set2dWorldTransform(toScreenPosition(position), rotation);
     world->guiElements[guiImage->getWorldObjectID()] = guiImage;
-    world->apiGUILayer->addGuiElement(guiImage);
+    layer->addGuiElement(guiImage);
     return guiImage->getWorldObjectID();
+}
+
+uint32_t WorldAPIAccessor::addGuiButton(const std::string &name, const std::vector<std::string> &imageFiles,
+                                        const glm::vec2 &position, GUILayer *layer) {
+    GUIButton* guiButton = new GUIButton(world->getNextObjectID(), world->assetManager, world->apiInstance, name, imageFiles);
+    guiButton->set2dWorldTransform(toScreenPosition(position), 0.0f);
+    world->guiElements[guiButton->getWorldObjectID()] = guiButton;
+    layer->addGuiElement(guiButton);
+    return guiButton->getWorldObjectID();
+}
+
+uint32_t WorldAPIAccessor::addGuiAnimation(const std::string &name, const std::vector<std::string> &imageFiles,
+                                           uint32_t frameSpeed, bool looped, const glm::vec2 &position, GUILayer *layer) {
+    GUIAnimation* guiAnimation = new GUIAnimation(world->getNextObjectID(), world->assetManager, name, imageFiles,
+                                                  world->gameTime, frameSpeed, looped);
+    guiAnimation->set2dWorldTransform(toScreenPosition(position), 0.0f);
+    world->guiElements[guiAnimation->getWorldObjectID()] = guiAnimation;
+    layer->addGuiElement(guiAnimation);
+    return guiAnimation->getWorldObjectID();
+}
+
+GUILayer* WorldAPIAccessor::addGuiLayer(uint32_t level) {
+    GUILayer* layer = new GUILayer(world->graphicsWrapper, world->debugDrawer, level);
+    world->guiLayers.push_back(layer);
+    return layer;
+}
+
+glm::vec2 WorldAPIAccessor::toScreenPosition(const glm::vec2 &screenFraction) const {
+    return glm::vec2(screenFraction.x * world->options->getScreenWidth(), screenFraction.y * world->options->getScreenHeight());
 }
 
 bool WorldAPIAccessor::updateGuiText(uint32_t guiTextID, const std::string &newText) {
@@ -402,14 +435,48 @@ uint32_t WorldAPIAccessor::addModelApi(const std::string &modelFilePath, float m
     if (!FileAccessPolicy::isAllowed(modelFilePath)) {
         return 0;
     }
+    return addModelInternal(modelFilePath, modelWeight, physical, position, scale, orientation, "");
+}
+
+uint32_t WorldAPIAccessor::addModelInternal(const std::string &modelFilePath, float modelWeight, bool physical,
+                                            const glm::vec3 &position, const glm::vec3 &scale, const glm::quat &orientation,
+                                            const std::string &flipAxes) {
     uint32_t objectID = world->getNextObjectID();
 
-    Model* newModel = new Model(objectID, world->assetManager, modelWeight, modelFilePath, !physical, world->allocateCullingEntry());
+    Model* newModel = new Model(objectID, world->assetManager, modelWeight, modelFilePath, !physical, world->allocateCullingEntry(), flipAxes);
     newModel->getTransformation()->setTransformations(position, scale, orientation);
 
     world->addModelToWorld(newModel);
 
     return objectID;
+}
+
+uint32_t WorldAPIAccessor::addTriggerVolume(const glm::vec3 &position) {
+    TriggerObject* trigger = new TriggerObject(world->getNextObjectID(), world->apiInstance);
+    trigger->getTransformation()->setTranslate(position);
+    registerTrigger(trigger);
+    return trigger->getWorldObjectID();
+}
+
+void WorldAPIAccessor::registerTrigger(TriggerObject *trigger) {
+    world->triggers[trigger->getWorldObjectID()] = trigger;
+    world->dynamicsWorld->addCollisionObject(trigger->getGhostObject(),
+                                             World::CollisionTypes::COLLIDE_TRIGGER_VOLUME | World::CollisionTypes::COLLIDE_EVERYTHING,
+                                             World::CollisionTypes::COLLIDE_PLAYER | World::CollisionTypes::COLLIDE_EVERYTHING);
+}
+
+uint32_t WorldAPIAccessor::addModelGroup(const std::string &name) {
+    ModelGroup* modelGroup = new ModelGroup(world->graphicsWrapper, world->getNextObjectID(), name);
+    world->modelGroups[modelGroup->getWorldObjectID()] = modelGroup;
+    return modelGroup->getWorldObjectID();
+}
+
+void WorldAPIAccessor::setSkyBoxInternal(const std::string &directory, const std::string &right, const std::string &left,
+                                         const std::string &top, const std::string &down, const std::string &back,
+                                         const std::string &front) {
+    SkyBox* newSkyBox = new SkyBox(world->getNextObjectID(), world->assetManager, directory, right, left, top, down, back, front);
+    delete world->sky;
+    world->sky = newSkyBox;
 }
 
 bool WorldAPIAccessor::setModelTemporaryAPI(uint32_t modelID, bool temporary) {
@@ -1430,6 +1497,13 @@ uint32_t WorldAPIAccessor::playSound(const std::string &soundPath, const glm::ve
     return soundID;
 }
 
+uint32_t WorldAPIAccessor::addSoundInternal(const std::string &soundPath, const glm::vec3 &position) {
+    Sound* sound = new Sound(world->getNextObjectID(), world->assetManager, soundPath);
+    sound->setWorldPosition(position, false);
+    world->addSound(sound);
+    return sound->getWorldObjectID();
+}
+
 bool WorldAPIAccessor::pauseSound(uint32_t soundID) {
     auto it = world->sounds.find(soundID);
     if(it == world->sounds.end()) {
@@ -1488,10 +1562,10 @@ bool WorldAPIAccessor::setMusicAPI(const std::string &musicPath, float fadeSecon
     if (!musicPath.empty() && !FileAccessPolicy::isAllowed(musicPath)) {
         return false;
     }
-    return setMusic(musicPath, fadeSeconds, looped);
+    return setMusicInternal(musicPath, fadeSeconds, looped);
 }
 
-bool WorldAPIAccessor::setMusic(const std::string &musicPath, float fadeSeconds, bool looped) {
+bool WorldAPIAccessor::setMusicInternal(const std::string &musicPath, float fadeSeconds, bool looped) {
     // Single source of truth for switching level music. Editor, scripts, triggers and the loader all route here.
     // Move any currently playing track to the outgoing slot and fade it out, then start the new one.
     if(world->musicOutgoing != nullptr) {
@@ -1783,6 +1857,15 @@ uint32_t WorldAPIAccessor::addParticleEmitter(const std::string &name, const std
     if (!FileAccessPolicy::isAllowed(textureFile)) {
         return 0;
     }
+    return addParticleEmitterInternal(name, textureFile, startPosition, maxStartDistances, size, count, lifeTime, particlePerMs, continuouslyEmit);
+}
+
+uint32_t WorldAPIAccessor::addParticleEmitterInternal(const std::string &name, const std::string &textureFile,
+                                                       const LimonTypes::Vec4 &startPosition,
+                                                       const LimonTypes::Vec4 &maxStartDistances,
+                                                       const LimonTypes::Vec2 &size,
+                                                       uint32_t count, uint32_t lifeTime,
+                                                       float particlePerMs, bool continuouslyEmit) {
     if(count > 10000) {
         std::cerr << "Can't create particle emitter with more than 10000 particles" << std::endl;
         return 0;

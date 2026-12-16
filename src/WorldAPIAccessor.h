@@ -23,13 +23,21 @@ class Attachable;
 class Model;
 class PhysicalRenderable;
 class ModelGroup;
+class GUILayer;
+class TriggerObject;
 
+/**
+ * A method that reads a file has a twin named ...Internal without the FileAccessPolicy check. Plugins and scripts get the
+ * checked one through LimonAPI; the editor calls the Internal one, it adds assets no loaded world references yet.
+ */
 class WorldAPIAccessor {
     World* world;
 
     //an empty name means the object itself, a name that is not a bone of this parent fails the attachment
     bool resolveAttachmentBone(const Attachable *parent, const std::string &boneName, int32_t &boneID) const;
     static void collectModelsChildrenFirst(Model* model, std::vector<Model*>& models);
+    glm::vec2 toScreenPosition(const glm::vec2 &screenFraction) const;
+    void registerTrigger(TriggerObject *trigger);
 public:
     WorldAPIAccessor(World* world, LimonAPI* limonAPI);
 
@@ -46,8 +54,18 @@ public:
     // GUI
     uint32_t addGuiText(const std::string& fontFilePath, uint32_t fontSize, const std::string& name,
                         const std::string& text, const glm::vec3& color, const glm::vec2& position, float rotation);
+    uint32_t addGuiTextInternal(const std::string& fontFilePath, uint32_t fontSize, const std::string& name,
+                                const std::string& text, const glm::vec3& color, const glm::vec2& position, float rotation,
+                                GUILayer* layer);
     uint32_t addGuiImageAPI(const std::string& imageFilePath, const std::string& name,
                             const LimonTypes::Vec2& position, const LimonTypes::Vec2& scale, float rotation);
+    uint32_t addGuiImageInternal(const std::string& imageFilePath, const std::string& name, const glm::vec2& position,
+                                 float rotation, GUILayer* layer);
+    //editor only, not in LimonAPI. Positions are screen fractions like the API's
+    uint32_t addGuiButton(const std::string& name, const std::vector<std::string>& imageFiles, const glm::vec2& position, GUILayer* layer);
+    uint32_t addGuiAnimation(const std::string& name, const std::vector<std::string>& imageFiles, uint32_t frameSpeed,
+                             bool looped, const glm::vec2& position, GUILayer* layer);
+    GUILayer* addGuiLayer(uint32_t level);
     bool updateGuiText(uint32_t guiTextID, const std::string& newText);
     bool removeGuiElement(uint32_t guiElementID);
     LimonTypes::Vec4 getGuiElementPositionAPI(uint32_t guiElementID) const;
@@ -57,6 +75,14 @@ public:
     // Object management
     uint32_t addModelApi(const std::string& modelFilePath, float modelWeight, bool physical,
                          const glm::vec3& position, const glm::vec3& scale, const glm::quat& orientation);
+    uint32_t addModelInternal(const std::string& modelFilePath, float modelWeight, bool physical,
+                              const glm::vec3& position, const glm::vec3& scale, const glm::quat& orientation,
+                              const std::string& flipAxes);
+    void setSkyBoxInternal(const std::string& directory, const std::string& right, const std::string& left,
+                           const std::string& top, const std::string& down, const std::string& back, const std::string& front);
+    //editor only, not in LimonAPI
+    uint32_t addTriggerVolume(const glm::vec3& position);
+    uint32_t addModelGroup(const std::string& name);
     bool setModelTemporaryAPI(uint32_t modelID, bool temporary);
     bool attachObjectToObject(uint32_t objectID, uint32_t objectToAttachToID, const std::string& boneName);
     bool attachObjectToObjectAtWorldPosition(uint32_t objectID, uint32_t objectToAttachToID, const std::string& boneName);
@@ -177,10 +203,11 @@ public:
     bool setSoundLooped(uint32_t soundID, bool looped);
     bool isSoundPlaying(uint32_t soundID);
     bool setSoundTemporaryAPI(uint32_t soundID, bool temporary);
+    uint32_t addSoundInternal(const std::string& soundPath, const glm::vec3& position);
 
     // Music (dedicated MUSIC channel, single level track, optional crossfade)
     bool setMusicAPI(const std::string& musicPath, float fadeSeconds, bool looped);
-    bool setMusic(const std::string& musicPath, float fadeSeconds, bool looped);
+    bool setMusicInternal(const std::string& musicPath, float fadeSeconds, bool looped);
     bool stopMusic(float fadeSeconds);
     std::string getMusicName() const;
     bool isMusicPlaying() const;
@@ -216,6 +243,10 @@ public:
                                 const LimonTypes::Vec4& startPosition, const LimonTypes::Vec4& maxStartDistances,
                                 const LimonTypes::Vec2& size, uint32_t count, uint32_t lifeTime,
                                 float particlePerMs, bool continuouslyEmit);
+    uint32_t addParticleEmitterInternal(const std::string& name, const std::string& textureFile,
+                                        const LimonTypes::Vec4& startPosition, const LimonTypes::Vec4& maxStartDistances,
+                                        const LimonTypes::Vec2& size, uint32_t count, uint32_t lifeTime,
+                                        float particlePerMs, bool continuouslyEmit);
     bool removeParticleEmitter(uint32_t emitterID);
     bool setEmitterParticleSpeed(uint32_t emitterID, const LimonTypes::Vec4& speedMultiplier, const LimonTypes::Vec4& speedOffset);
     bool setEmitterParticleGravity(uint32_t emitterID, const LimonTypes::Vec4& gravity);
