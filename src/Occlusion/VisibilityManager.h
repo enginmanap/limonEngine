@@ -72,8 +72,6 @@ public:
     std::unordered_map<Camera*, std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher>*>& getCullingResults();
     //what occlusion_debugReverse left out of the normal lists for the player camera, null if there is no player camera request
     const RenderList* getDebugOverlayRenderList() const;
-    //for a model removed between culling passes, a frame without a tick draws the last lists again. The scene draws nothing until the next tick rebuilds them
-    void clearAllRenderLists();
     //main thread only, between culling passes. from == to is a removed last entry
     void moveCullingEntrySlots(size_t from, size_t to);
     void addCamera(Camera* camera);

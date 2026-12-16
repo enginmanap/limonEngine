@@ -2160,8 +2160,6 @@ void World::fillPlayerBlock(UniformBlockData &playerBlock, const glm::vec3 &came
            }
            onLoadAnimations.erase(modelToClear);
 
-           //a frame without a tick draws the last lists again, they must not hold a removed model
-           visibilityManager->clearAllRenderLists();
            //remove its children
            if (removeChildren) {
                std::vector<Attachable*> children(modelToClear->getChildren());

@@ -32,6 +32,7 @@ class Texture;
 class GraphicsPipelineStage;
 class GraphicsPipeline;
 class Model;
+class GUILayer;
 class GraphicsProgram;
 class ImGuiImageWrapper;
 class Material;
@@ -145,9 +146,15 @@ class Editor {
     void renderSelectedObjectLineVisualization();
 
     std::vector<EditorCommand> pendingCommands;//in the order they were asked for
-    void applyRemoveModel(const EditorCommand &command);
+    void queueRemovalOfPickedObject();
+    //commands fail a tick after the click, past the panel that queued them, so this goes to the debug output
+    void reportCommandFailure(const std::string &message);
+    //every add command ends here: 0 means the API refused it
+    void finishAdd(const EditorCommand &command, uint32_t addedObjectID);
+    GUILayer* guiLayerAt(size_t layerIndex);
     void applyRevertAlteredMaterial(const EditorCommand &command);
     void forgetRemovedModelTree(Model *model);
+    void forgetRemovedObject(uint32_t objectID);
 
 public:
     bool showNodeGraph = false;
@@ -289,14 +296,6 @@ public:
 
 private:
     void collectKnownTags();
-    // Allows copying asseet trees (if recursive), uses clone method from attachable
-    // Would fail if clone is not implemented, returns nullptr
-    Attachable* copyAttachable(Attachable* source, bool recursive);
-    // Reserves a new world ID for source and, if recursive, every descendant, without constructing
-    // anything yet — so extension parameters can be remapped using a complete ID table.
-    void buildCopyIDRemap(Attachable* source, bool recursive, std::unordered_map<uint32_t, uint32_t>& idRemap);
-    Attachable* copyAttachableRecursive(Attachable* source, Attachable* newParent, bool recursive,
-                                        const std::unordered_map<uint32_t, uint32_t>& idRemap);
 
     void buildTreeFromAllGameObjects();
     void putPickReferencedObjectButton(GameObject* referencedObject, const std::string& label);

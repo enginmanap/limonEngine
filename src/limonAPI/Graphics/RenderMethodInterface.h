@@ -31,6 +31,7 @@ private:
     static std::map<std::string, Registration> *RenderMethodsMap;
 protected:
     GraphicsInterface *graphicsInterface = nullptr;
+    //read only. Render methods run between ticks, an object added or removed from here is drawn from stale render lists, a removed one can crash
     LimonAPI *limonAPI = nullptr;
     static std::map<std::string, Registration> *getMap() {
         // never delete'ed. (exist until program termination)

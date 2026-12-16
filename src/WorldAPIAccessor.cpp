@@ -8,6 +8,9 @@
 #include "GameObjects/GUIButton.h"
 #include "GameObjects/GUIAnimation.h"
 #include "GameObjects/SkyBox.h"
+#include "Graphics/Particles/GPUParticleEmitter.h"
+#include "limonAPI/ActorInterface.h"
+#include "GamePlay/APISerializer.h"
 #include "GUI/GUITextBase.h"
 #include "GUI/GUILayer.h"
 #include "GameObjects/TriggerObject.h"
@@ -477,6 +480,150 @@ void WorldAPIAccessor::setSkyBoxInternal(const std::string &directory, const std
     SkyBox* newSkyBox = new SkyBox(world->getNextObjectID(), world->assetManager, directory, right, left, top, down, back, front);
     delete world->sky;
     world->sky = newSkyBox;
+}
+
+bool WorldAPIAccessor::setObjectAIAPI(uint32_t modelID, const std::string &actorTypeName) {
+    Model *model = world->findModelByID(modelID);
+    if (model == nullptr) {
+        return false;
+    }
+    uint32_t actorID = 0;
+    if (model->getAIID() != 0) {
+        actorID = model->getAIID();
+        world->actors.erase(actorID);
+        model->detachAI();
+    }
+    if (actorTypeName.empty()) {
+        if (actorID != 0) {
+            world->unusedIDs.push(actorID);
+        }
+        return true;
+    }
+    if (actorID == 0) {
+        actorID = world->getNextObjectID();
+    }
+    //a type change keeps the ID
+    ActorInterface *newActor = ActorInterface::createActor(actorTypeName, actorID, world->apiInstance);
+    if (newActor == nullptr) {
+        std::cerr << "setObjectAI: AI type " << actorTypeName << " didn't create an actor, " << model->getName() << " has no AI now." << std::endl;
+        world->unusedIDs.push(actorID);
+        return false;
+    }
+    newActor->setModel(model->getWorldObjectID());
+    model->attachAI(newActor);
+    world->addActor(newActor);
+    return true;
+}
+
+uint32_t WorldAPIAccessor::copyObjectAPI(uint32_t objectID, bool recursive, const LimonTypes::Vec4 &offset) {
+    Attachable* source = world->findAttachableByID(objectID);
+    if (source == nullptr) {
+        return 0;
+    }
+    std::unordered_map<uint32_t, uint32_t> idRemap;
+    buildCopyIDRemap(source, recursive, idRemap);
+    Attachable* copy = copyAttachableRecursive(source, nullptr, recursive, idRemap);
+    if (copy == nullptr) {
+        return 0;
+    }
+    copy->getTransformation()->addTranslate(GLMConverter::LimonToGLMV3(offset));
+    refreshBroadphaseAabbs(copy);//the copy joined the world before this move
+    return idRemap.at(objectID);
+}
+
+void WorldAPIAccessor::buildCopyIDRemap(Attachable* source, bool recursive, std::unordered_map<uint32_t, uint32_t>& idRemap) {
+    GameObject* sourceGameObject = dynamic_cast<GameObject*>(source);
+    if (sourceGameObject == nullptr) {
+        std::cerr << "copyObject: an Attachable that isn't a GameObject can't be copied, skipping." << std::endl;
+        return;
+    }
+    idRemap[sourceGameObject->getWorldObjectID()] = world->getNextObjectID();
+    if (recursive) {
+        for (Attachable* child : source->getChildren()) {
+            buildCopyIDRemap(child, true, idRemap);
+        }
+    }
+}
+
+Attachable* WorldAPIAccessor::copyAttachableRecursive(Attachable* source, Attachable* newParent, bool recursive,
+                                                      const std::unordered_map<uint32_t, uint32_t>& idRemap) {
+    GameObject* sourceGameObject = dynamic_cast<GameObject*>(source);
+    if (sourceGameObject == nullptr) {
+        return nullptr; // already warned by buildCopyIDRemap
+    }
+    uint32_t newObjectID = idRemap.at(sourceGameObject->getWorldObjectID());
+    Attachable* newObj;
+    if (sourceGameObject->getTypeID() == GameObject::ObjectTypes::MODEL) {
+        //a model's copy takes its culling entry from this world, clone has no way to reach it
+        newObj = new Model(*static_cast<Model*>(sourceGameObject), newObjectID, world->allocateCullingEntry());
+    } else {
+        newObj = source->clone(newObjectID, world->apiInstance, idRemap);
+    }
+    if (newObj == nullptr) {
+        std::cerr << "copyObject: copying is not supported for object " << sourceGameObject->getWorldObjectID()
+                  << " (" << sourceGameObject->getName() << "), skipping." << std::endl;
+        world->unusedIDs.push(newObjectID);
+        return nullptr;
+    }
+
+    //World keeps each type in its own container
+    if (Model* newModel = dynamic_cast<Model*>(newObj)) {
+        Model* sourceModel = static_cast<Model*>(sourceGameObject);
+        if (sourceModel->getAI() != nullptr) {
+            uint32_t newAIID = world->getNextObjectID();
+            ActorInterface* newActor = ActorInterface::createActor(sourceModel->getAI()->getName(), newAIID, world->apiInstance);
+            if (newActor != nullptr) {
+                std::vector<LimonTypes::GenericParameter> aiParameters = sourceModel->getAI()->getParameters();
+                APISerializer::remapObjectReferenceParameters(aiParameters, idRemap);
+                newActor->setParameters(aiParameters);
+                newActor->setModel(newModel->getWorldObjectID());
+                newModel->attachAI(newActor);
+                world->addActor(newActor);
+            } else {
+                world->unusedIDs.push(newAIID);
+            }
+        }
+
+        world->addModelToWorld(newModel);
+        newModel->getRigidBody()->activate();
+
+        if (world->onLoadAnimations.find(sourceModel) != world->onLoadAnimations.end() &&
+                world->activeAnimations.find(sourceModel) != world->activeAnimations.end()) {
+            addAnimationToObject(newModel->getWorldObjectID(), world->activeAnimations[sourceModel]->animationIndex, true, true);
+        }
+    } else if (Light* newLight = dynamic_cast<Light*>(newObj)) {
+        if (!world->addLight(newLight)) {
+            //copying the map's only directional light, World refuses a second one
+            world->unusedIDs.push(newObjectID);
+            delete newLight;
+            return nullptr;
+        }
+    } else if (CameraRig* newRig = dynamic_cast<CameraRig*>(newObj)) {
+        world->addCameraRig(std::unique_ptr<CameraRig>(newRig));
+    } else if (Sound* newSound = dynamic_cast<Sound*>(newObj)) {
+        world->addSound(newSound);
+    } else if (Emitter* newEmitter = dynamic_cast<Emitter*>(newObj)) {
+        world->emitters[newEmitter->getWorldObjectID()] = std::shared_ptr<Emitter>(newEmitter);
+    } else if (GPUParticleEmitter* newGPUEmitter = dynamic_cast<GPUParticleEmitter*>(newObj)) {
+        world->gpuParticleEmitters[newGPUEmitter->getWorldObjectID()] = std::shared_ptr<GPUParticleEmitter>(newGPUEmitter);
+    } else if (TriggerObject* newTrigger = dynamic_cast<TriggerObject*>(newObj)) {
+        registerTrigger(newTrigger);
+    } else {
+        std::cerr << "copyObject: object " << sourceGameObject->getName() << " has clone() but no registration path, it will leak." << std::endl;
+    }
+
+    if (newParent != nullptr) {
+        //newObj sits at source's world position (from clone()), attach derives the local offset from that
+        attach(newObj, newParent, source->getParentBoneID(), true, true);
+    }
+
+    if (recursive) {
+        for (Attachable* child : source->getChildren()) {
+            copyAttachableRecursive(child, newObj, true, idRemap);
+        }
+    }
+
+    return newObj;
 }
 
 bool WorldAPIAccessor::setModelTemporaryAPI(uint32_t modelID, bool temporary) {
@@ -1502,6 +1649,22 @@ uint32_t WorldAPIAccessor::addSoundInternal(const std::string &soundPath, const 
     sound->setWorldPosition(position, false);
     world->addSound(sound);
     return sound->getWorldObjectID();
+}
+
+bool WorldAPIAccessor::removeSoundAPI(uint32_t soundID) {
+    std::unordered_map<uint32_t, std::unique_ptr<Sound>>::iterator soundIt = world->sounds.find(soundID);
+    if (soundIt == world->sounds.end()) {
+        return false;
+    }
+    Sound* sound = soundIt->second.get();
+    world->tagSystem.removeObject(sound);
+    sound->stop();
+    if (sound->getParentObject() != nullptr) {
+        detach(sound);
+    }
+    world->unusedIDs.push(soundID);
+    world->sounds.erase(soundIt);
+    return true;
 }
 
 bool WorldAPIAccessor::pauseSound(uint32_t soundID) {

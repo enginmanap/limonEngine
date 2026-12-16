@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include <unordered_map>
 #include <cstdint>
 
 #include <glm/glm.hpp>
@@ -38,6 +39,10 @@ class WorldAPIAccessor {
     static void collectModelsChildrenFirst(Model* model, std::vector<Model*>& models);
     glm::vec2 toScreenPosition(const glm::vec2 &screenFraction) const;
     void registerTrigger(TriggerObject *trigger);
+    //reserves every ID first, so the copies' parameters can be remapped with the whole table
+    void buildCopyIDRemap(Attachable* source, bool recursive, std::unordered_map<uint32_t, uint32_t>& idRemap);
+    Attachable* copyAttachableRecursive(Attachable* source, Attachable* newParent, bool recursive,
+                                        const std::unordered_map<uint32_t, uint32_t>& idRemap);
 public:
     WorldAPIAccessor(World* world, LimonAPI* limonAPI);
 
@@ -78,6 +83,9 @@ public:
     uint32_t addModelInternal(const std::string& modelFilePath, float modelWeight, bool physical,
                               const glm::vec3& position, const glm::vec3& scale, const glm::quat& orientation,
                               const std::string& flipAxes);
+    uint32_t copyObjectAPI(uint32_t objectID, bool recursive, const LimonTypes::Vec4& offset);
+    //an empty type removes the AI
+    bool setObjectAIAPI(uint32_t modelID, const std::string& actorTypeName);
     void setSkyBoxInternal(const std::string& directory, const std::string& right, const std::string& left,
                            const std::string& top, const std::string& down, const std::string& back, const std::string& front);
     //editor only, not in LimonAPI
@@ -204,6 +212,7 @@ public:
     bool isSoundPlaying(uint32_t soundID);
     bool setSoundTemporaryAPI(uint32_t soundID, bool temporary);
     uint32_t addSoundInternal(const std::string& soundPath, const glm::vec3& position);
+    bool removeSoundAPI(uint32_t soundID);
 
     // Music (dedicated MUSIC channel, single level track, optional crossfade)
     bool setMusicAPI(const std::string& musicPath, float fadeSeconds, bool looped);

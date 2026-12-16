@@ -131,17 +131,6 @@ const RenderList* VisibilityManager::getDebugOverlayRenderList() const {
     return nullptr;
 }
 
-void VisibilityManager::clearAllRenderLists() {
-    //main thread only, the culling threads are parked between ticks
-    for (const auto &item: visibilityThreadPool) {
-        VisibilityRequest* request = item.first;
-        for (auto& renderEntries: *request->visibility) {
-            renderEntries.second.clear();
-        }
-        request->debugOverlayRenderList.clear();
-    }
-}
-
 void VisibilityManager::moveCullingEntrySlots(size_t from, size_t to) {
     for (const std::pair<VisibilityRequest *const, SDL2MultiThreading::InternalThread *> &item: visibilityThreadPool) {
         item.first->setPreviousLodLevel(to, item.first->getPreviousLodLevel(from));

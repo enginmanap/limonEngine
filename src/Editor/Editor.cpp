@@ -722,10 +722,7 @@ std::shared_ptr<Material> Editor::ensureWorldOwnedMaterial(const std::shared_ptr
     //not the override's originalHash, if it deduped into another base's override that one names the other base
     world->addMaterialOverride(selectedMaterialSnapshot->getHash(), overrideMaterial);
     //the meshes stay on the base until the next tick, reseating may unload its textures
-    EditorCommand reseatCommand(EditorCommand::Kind::RESEAT_WORLD_MESHES);
-    reseatCommand.baseMaterial = material;
-    reseatCommand.material = overrideMaterial;
-    pendingCommands.push_back(reseatCommand);
+    pendingCommands.push_back(EditorCommand::reseatWorldMeshes(material, overrideMaterial));
     return overrideMaterial;
 }
 
@@ -922,13 +919,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                     if (addFlipX) newFlipAxes += 'X';
                     if (addFlipY) newFlipAxes += 'Y';
                     if (addFlipZ) newFlipAxes += 'Z';
-                    Model* newModel = new Model(world->getNextObjectID(), world->assetManager, newObjectWeight,
-                                                selectedAsset->fullPath, false, world->allocateCullingEntry(), newFlipAxes);
-                    newModel->getTransformation()->setTranslate(newObjectPosition);
-                    world->addModelToWorld(newModel);
-                    newModel->getRigidBody()->activate();
-                    this->pickedObject = static_cast<GameObject*>(newModel);
-                    world->tagSystem.setPickedObject(this->pickedObject);
+                    pendingCommands.push_back(EditorCommand::addModel(selectedAsset->fullPath, newObjectWeight, newFlipAxes, newObjectPosition, true));
                 }
             }
         }
@@ -940,13 +931,8 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             ImGui::Checkbox("Copy children too", &copyRecursive);
             ImGui::SameLine();
             if (ImGui::Button("Copy Selected object")) {
-                Model* pickedModel = dynamic_cast<Model*>(this->pickedObject);
-                Model* newModel = dynamic_cast<Model*>(this->copyAttachable(pickedModel, copyRecursive));
-                newModel->getTransformation()->addTranslate(glm::vec3(copyOffsets[0], copyOffsets[1], copyOffsets[2]));
-                world->apiAccessor->refreshBroadphaseAabbs(newModel);//the copy joined the world before this move
-
-                this->pickedObject = static_cast<GameObject*>(newModel);
-                world->tagSystem.setPickedObject(this->pickedObject);
+                pendingCommands.push_back(EditorCommand::copyObject(this->pickedObject->getWorldObjectID(), copyRecursive,
+                                                                    glm::vec3(copyOffsets[0], copyOffsets[1], copyOffsets[2]), true));
             }
 
         }
@@ -970,7 +956,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                         if(pickedModel != nullptr) {
                             pickedModel->getAttachmentTransform(attachedBoneID);
                         }
-                        world->apiAccessor->attach(this->objectToAttach, pickedAttachable, attachedBoneID, true, true);
+                        pendingCommands.push_back(EditorCommand::attach(savedGO->getWorldObjectID(), this->pickedObject->getWorldObjectID(), attachedBoneID));
                         this->objectToAttach = nullptr;
                     }
                     ImGui::SameLine();
@@ -980,7 +966,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                 }
                 if(pickedAttachable->getParentObject() != nullptr) {
                     if(ImGui::Button("Detach from parent")) {
-                        world->apiAccessor->detach(pickedAttachable);
+                        pendingCommands.push_back(EditorCommand::detach(this->pickedObject->getWorldObjectID()));
                     }
                 }
             }
@@ -1008,7 +994,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                 //now prevent adding to self
 
                 if(ImGui::Button("Add model to group")) {
-                    world->apiAccessor->attach(pickedPhysicalRenderable, world->modelGroups[selectedModelGroup], -1, true, true);
+                    pendingCommands.push_back(EditorCommand::attach(this->pickedObject->getWorldObjectID(), selectedModelGroup, -1));
                 }
             } else {
                 ImGui::Button("Add model to group");
@@ -1035,8 +1021,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             ImGui::InputText("Name of the Model Group: ", modelGroupNameBuffer, sizeof(modelGroupNameBuffer), ImGuiInputTextFlags_CharsNoBlank);
             if(modelGroupNameBuffer[0] != 0 ) {
                 if(ImGui::Button("Create Group")) {
-                    ModelGroup* modelGroup = new ModelGroup(world->graphicsWrapper, world->getNextObjectID(), std::string(modelGroupNameBuffer));
-                    world->modelGroups[modelGroup->getWorldObjectID()] = modelGroup;
+                    pendingCommands.push_back(EditorCommand::addModelGroup(modelGroupNameBuffer, false));
 
                 }
             } else {
@@ -1048,29 +1033,17 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
         }
         if(ImGui::Button("Add Trigger Volume")) {
 
-            TriggerObject* to = new TriggerObject(world->getNextObjectID(), world->apiInstance);
-            to->getTransformation()->setTranslate(newObjectPosition);
-            world->dynamicsWorld->addCollisionObject(to->getGhostObject(), World::CollisionTypes::COLLIDE_TRIGGER_VOLUME | World::CollisionTypes::COLLIDE_EVERYTHING,
-                                                    World::CollisionTypes::COLLIDE_PLAYER | World::CollisionTypes::COLLIDE_EVERYTHING);
-            world->triggers[to->getWorldObjectID()] = to;
-            this->pickedObject = static_cast<GameObject*>(to);
-            world->tagSystem.setPickedObject(this->pickedObject);
+            pendingCommands.push_back(EditorCommand::addTriggerVolume(newObjectPosition, true));
         }
 
         if (ImGui::CollapsingHeader("Add New Light")) {
 
             if(ImGui::Button("Add Point Light")) {
-                Light* newLight = new Light(world->graphicsWrapper, world->getNextObjectID(), Light::LightTypes::POINT, newObjectPosition, glm::vec3(0.5f, 0.5f, 0.5f));
-                world->addLight(newLight);
-                this->pickedObject = newLight;
+                pendingCommands.push_back(EditorCommand::addPointLight(newObjectPosition, true));
             }
             if(world->directionalLightIndex == -1) {//Allow single directional light
                 if(ImGui::Button("Add Directional Light")) {
-                    Light* newLight = new Light(world->graphicsWrapper, world->getNextObjectID(), Light::LightTypes::DIRECTIONAL, newObjectPosition, glm::vec3(0.5f, 0.5f, 0.5f));
-                    if(!world->addLight(newLight)) {
-                        world->unusedIDs.push(newLight->getWorldObjectID());
-                        delete newLight;
-                    }
+                    pendingCommands.push_back(EditorCommand::addDirectionalLight(newObjectPosition, false));
                 }
             }
 
@@ -1089,11 +1062,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
 
             if(selectedAddSoundAsset != nullptr) {
                 if(ImGui::Button("Place Sound at cursor position")) {
-                    Sound* newSound = new Sound(world->getNextObjectID(), world->assetManager, selectedAddSoundAsset->fullPath);
-                    newSound->setWorldPosition(newObjectPosition, false);
-                    world->addSound(newSound);
-                    this->pickedObject = newSound;
-                    world->tagSystem.setPickedObject(this->pickedObject);
+                    pendingCommands.push_back(EditorCommand::addSound(selectedAddSoundAsset->fullPath, newObjectPosition, true));
                 }
             } else {
                 ImGui::Button("Place Sound at cursor position");
@@ -1261,13 +1230,10 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             if(ImGui::Button("Add##CameraRigAdd")) {
                 std::string rigTypeName = this->cameraExtensionNameBuffer;
                 if(!rigTypeName.empty()) {
-                    CameraExtensionInterface* heldAttachment = CameraExtensionInterface::createExtension(rigTypeName, world->apiInstance);
-                    if(heldAttachment != nullptr) {
-                        uint32_t rigID = world->getNextObjectID();
-                        std::string rigName = rigTypeName + "_" + std::to_string(rigID);
-                        CameraRig* newRig = new CameraRig(rigID, rigName, heldAttachment);
-                        world->addCameraRig(std::unique_ptr<CameraRig>(newRig));
-                        this->pickedObject = newRig;
+                    const std::vector<std::string> rigTypeNames = CameraExtensionInterface::getExtensionNames();
+                    if(std::find(rigTypeNames.begin(), rigTypeNames.end(), rigTypeName) != rigTypeNames.end()) {
+                        //built at apply, the extension is plugin code that may call the API from its constructor
+                        pendingCommands.push_back(EditorCommand::addCameraRig(rigTypeName, true));
                         showCameraError = false;
                     } else {
                         showCameraError = true;
@@ -1880,30 +1846,18 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                 selectedMeshMaterial = objectEditorResult.selectedMeshMaterial;
             }
             if (objectEditorResult.revertAlteredMaterial && alteredMaterialEdit.material != nullptr) {
-                EditorCommand revertCommand(EditorCommand::Kind::REVERT_ALTERED_MATERIAL);
-                revertCommand.objectID = alteredMaterialEdit.objectID;
-                revertCommand.meshIndex = alteredMaterialEdit.meshIndex;
-                revertCommand.material = alteredMaterialEdit.material;
-                revertCommand.sourceMaterial = alteredMaterialEdit.sourceMaterial;
-                pendingCommands.push_back(revertCommand);
+                pendingCommands.push_back(EditorCommand::revertAlteredMaterial(alteredMaterialEdit.objectID, alteredMaterialEdit.meshIndex,
+                                                                               alteredMaterialEdit.material, alteredMaterialEdit.sourceMaterial));
             }
             if (objectEditorResult.alterMaterialForMeshIndex >= 0) {
-                EditorCommand alterCommand(EditorCommand::Kind::ALTER_MESH_MATERIAL);
-                alterCommand.objectID = this->pickedObject->getWorldObjectID();
-                alterCommand.meshIndex = objectEditorResult.alterMaterialForMeshIndex;
-                pendingCommands.push_back(alterCommand);
+                pendingCommands.push_back(EditorCommand::alterMeshMaterial(this->pickedObject->getWorldObjectID(), objectEditorResult.alterMaterialForMeshIndex));
             }
             if (objectEditorResult.resetModelMaterials) {
-                EditorCommand resetCommand(EditorCommand::Kind::RESET_MODEL_MATERIALS);
-                resetCommand.objectID = this->pickedObject->getWorldObjectID();
-                pendingCommands.push_back(resetCommand);
+                pendingCommands.push_back(EditorCommand::resetModelMaterials(this->pickedObject->getWorldObjectID()));
             }
             if (objectEditorResult.switchMaterialForMeshIndex >= 0 && materialSelectedInList != nullptr) {
-                EditorCommand switchCommand(EditorCommand::Kind::SWITCH_MESH_MATERIAL);
-                switchCommand.objectID = this->pickedObject->getWorldObjectID();
-                switchCommand.meshIndex = objectEditorResult.switchMaterialForMeshIndex;
-                switchCommand.material = materialSelectedInList;
-                pendingCommands.push_back(switchCommand);
+                pendingCommands.push_back(EditorCommand::switchMeshMaterial(this->pickedObject->getWorldObjectID(),
+                                                                            objectEditorResult.switchMaterialForMeshIndex, materialSelectedInList));
             }
             //the player owns its camera, so the active camera rig's parameters are tuned here, under the player.
             //the rig is CHOSEN in the "Camera Extension" panel; this edits the live, already-active instance in place.
@@ -1997,47 +1951,19 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                             }
                         }
                     }
-                    uint32_t removedActorID = 0;
-                    if (objectEditorResult.removeAI) {
-                        //remove AI requested
-                        if (dynamic_cast<Model *>(this->pickedObject)->getAIID() != 0) {
-                            removedActorID = dynamic_cast<Model *>(this->pickedObject)->getAIID();
-                            world->actors.erase(dynamic_cast<Model *>(this->pickedObject)->getAIID());
-                            dynamic_cast<Model *>(this->pickedObject)->detachAI();
-                        }
-                    }
-
-                    if (objectEditorResult.addAI) {
-                        std::cout << "adding AI to model " << std::endl;
-                        if (removedActorID == 0) {
-                            removedActorID = world->getNextObjectID();
-                        }
-                        //if remove and add is called in same frame, it means the type is changed, reuse the ID
-                        ActorInterface *newEnemy = ActorInterface::createActor(objectEditorResult.actorTypeName, removedActorID, world->apiInstance);
-                        Model *model = dynamic_cast<Model *>(this->pickedObject);
-                        if (model != nullptr) {
-                            newEnemy->setModel(model->getWorldObjectID());
-                            model->attachAI(newEnemy);
-                        } else {
-                            std::cerr << "ActorInterface Model setting failed, because picked object is not a model." << std::endl;
-                        }
-                        world->addActor(newEnemy);
-                    } else {
-                        if (removedActorID != 0) {
-                            world->unusedIDs.push(removedActorID);
-                        }
+                    if (objectEditorResult.addAI || objectEditorResult.removeAI) {
+                        uint32_t modelID = this->pickedObject->getWorldObjectID();
+                        pendingCommands.push_back(objectEditorResult.addAI ? EditorCommand::setAI(modelID, objectEditorResult.actorTypeName)
+                                                                           : EditorCommand::removeAI(modelID));
                     }
                     if (objectEditorResult.flipChanged) {
-                        EditorCommand flipCommand(EditorCommand::Kind::FLIP_MODEL);
-                        flipCommand.objectID = this->pickedObject->getWorldObjectID();
-                        flipCommand.flipAxes = objectEditorResult.newFlipAxes;
-                        pendingCommands.push_back(flipCommand);
+                        pendingCommands.push_back(EditorCommand::flipModel(this->pickedObject->getWorldObjectID(), objectEditorResult.newFlipAxes));
                     }
                     if (objectEditorResult.massChanged) {
                         //the widget already stored the new value on the model; world reloads the shape and re-registers
                         //the body with the collision group matching its new static/dynamic state.
                         Model *selectedObject = static_cast<Model *>(this->pickedObject);
-                        world->apiAccessor->changeModelMass(selectedObject->getWorldObjectID(), selectedObject->getMass());
+                        pendingCommands.push_back(EditorCommand::setMass(selectedObject->getWorldObjectID(), selectedObject->getMass()));
                     }
                 }
                     /* fall through */
@@ -2142,62 +2068,25 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                     }
 
                     if (ImGui::Button("Remove This Object")) {
-                        EditorCommand removeCommand(EditorCommand::Kind::REMOVE_MODEL);
-                        removeCommand.objectID = this->pickedObject->getWorldObjectID();
-                        pendingCommands.push_back(removeCommand);
-                        this->pickedObject = nullptr;//the panel closes now, the model stays until the tick
+                        queueRemovalOfPickedObject();
                     }
                 }
                     break;
                 case GameObject::ObjectTypes::TRIGGER: {
                     if (ImGui::Button("Remove This Trigger")) {
-                        world->apiAccessor->removeTriggerObject(this->pickedObject->getWorldObjectID());
-                        this->pickedObject = nullptr;
+                        queueRemovalOfPickedObject();
                     }
                 }
                     break;
                 case GameObject::ObjectTypes::GUI_TEXT:
                 case GameObject::ObjectTypes::GUI_IMAGE:
                 case GameObject::ObjectTypes::GUI_BUTTON:
-                case GameObject::ObjectTypes::GUI_ANIMATION: {
-                    if(objectEditorResult.remove) {
-                        cancelAnimationDefinitionFor(this->pickedObject->getWorldObjectID());
-                        world->guiElements.erase(this->pickedObject->getWorldObjectID());
-                        world->unusedIDs.push(this->pickedObject->getWorldObjectID());
-                        world->tagSystem.removeObject(this->pickedObject);
-                        delete this->pickedObject;
-                        this->pickedObject = nullptr;
-                    }
-                }
-                    break;
-                case GameObject::ObjectTypes::LIGHT: {
-                    if(objectEditorResult.remove) {
-                        uint32_t lightID = this->pickedObject->getWorldObjectID();
-                        this->pickedObject = nullptr;
-                        world->apiAccessor->removeLightAPI(lightID);
-                    }
-                }
-                    break;
-                case GameObject::ObjectTypes::SOUND: {
-                    if(objectEditorResult.remove) {
-                        uint32_t soundID = this->pickedObject->getWorldObjectID();
-                        Sound* s = dynamic_cast<Sound*>(this->pickedObject);
-                        world->tagSystem.removeObject(this->pickedObject);
-                        this->pickedObject = nullptr;
-                        if(s != nullptr) {
-                            s->stop();
-                            world->apiAccessor->detach(s);
-                        }
-                        world->unusedIDs.push(soundID);
-                        world->sounds.erase(soundID);
-                    }
-                }
-                    break;
+                case GameObject::ObjectTypes::GUI_ANIMATION:
+                case GameObject::ObjectTypes::LIGHT:
+                case GameObject::ObjectTypes::SOUND:
                 case GameObject::ObjectTypes::CAMERA_RIG: {
-                    if (objectEditorResult.remove) {
-                        uint32_t rigID = this->pickedObject->getWorldObjectID();
-                        this->pickedObject = nullptr;
-                        world->apiAccessor->removeCameraRig(rigID);
+                    if(objectEditorResult.remove) {
+                        queueRemovalOfPickedObject();
                     }
                 }
                     break;
@@ -2395,115 +2284,6 @@ bool Editor::buildFilteredVisibleIDs(Attachable *attachable, const std::string& 
         return true;
     }
     return false;
-}
-
-void Editor::buildCopyIDRemap(Attachable* source, bool recursive, std::unordered_map<uint32_t, uint32_t>& idRemap) {
-    GameObject* sourceGameObject = dynamic_cast<GameObject*>(source);
-    if (sourceGameObject == nullptr) {
-        std::cerr << "Editor::buildCopyIDRemap: an Attachable that isn't a GameObject can't be copied, skipping." << std::endl;
-        return;
-    }
-    idRemap[sourceGameObject->getWorldObjectID()] = world->getNextObjectID();
-    if (recursive) {
-        for (Attachable* child : source->getChildren()) {
-            buildCopyIDRemap(child, true, idRemap);
-        }
-    }
-}
-
-Attachable* Editor::copyAttachableRecursive(Attachable* source, Attachable* newParent, bool recursive,
-                                            const std::unordered_map<uint32_t, uint32_t>& idRemap) {
-    GameObject* sourceGameObject = dynamic_cast<GameObject*>(source);
-    if (sourceGameObject == nullptr) {
-        return nullptr; // already warned by buildCopyIDRemap
-    }
-    uint32_t newObjectID = idRemap.at(sourceGameObject->getWorldObjectID());
-    Attachable* newObj;
-    if (sourceGameObject->getTypeID() == GameObject::ObjectTypes::MODEL) {
-        //a model's copy takes its culling entry from this world, clone has no way to reach it
-        newObj = new Model(*static_cast<Model*>(sourceGameObject), newObjectID, world->allocateCullingEntry());
-    } else {
-        newObj = source->clone(newObjectID, world->apiInstance, idRemap);
-    }
-    if (newObj == nullptr) {
-        std::cerr << "Editor::copyAttachable: copying is not supported for object " << sourceGameObject->getWorldObjectID()
-                   << " (" << sourceGameObject->getName() << "), skipping." << std::endl;
-        world->unusedIDs.push(newObjectID);
-        return nullptr;
-    }
-
-    // World registration is inherently type-specific — World stores each type in a different
-    // container — this mirrors the exact call shape Editor already uses when creating each type
-    // from scratch (see the "Add Object" panel handlers for Model/Light/Sound/CameraRig/Emitter,
-    // and the trigger-add handler for TriggerObject).
-    if (Model* newModel = dynamic_cast<Model*>(newObj)) {
-        Model* sourceModel = dynamic_cast<Model*>(source);
-        if (sourceModel->getAI() != nullptr) {
-            uint32_t newAIID = world->getNextObjectID();
-            ActorInterface* newActor = ActorInterface::createActor(sourceModel->getAI()->getName(), newAIID, world->apiInstance);
-            if (newActor != nullptr) {
-                std::vector<LimonTypes::GenericParameter> aiParameters = sourceModel->getAI()->getParameters();
-                APISerializer::remapObjectReferenceParameters(aiParameters, idRemap);
-                newActor->setParameters(aiParameters);
-                newActor->setModel(newModel->getWorldObjectID());
-                newModel->attachAI(newActor);
-                world->addActor(newActor);
-            } else {
-                world->unusedIDs.push(newAIID);
-            }
-        }
-
-        world->addModelToWorld(newModel);
-        newModel->getRigidBody()->activate();
-
-        if (world->onLoadAnimations.find(sourceModel) != world->onLoadAnimations.end() &&
-                world->activeAnimations.find(sourceModel) != world->activeAnimations.end()) {
-            world->apiAccessor->addAnimationToObject(newModel->getWorldObjectID(),
-                                                     world->activeAnimations[sourceModel]->animationIndex, true, true);
-        }
-    } else if (Light* newLight = dynamic_cast<Light*>(newObj)) {
-        if (!world->addLight(newLight)) {
-            //copying the map's only directional light, World refuses a second one
-            world->unusedIDs.push(newObjectID);
-            delete newLight;
-            return nullptr;
-        }
-    } else if (CameraRig* newRig = dynamic_cast<CameraRig*>(newObj)) {
-        world->addCameraRig(std::unique_ptr<CameraRig>(newRig));
-    } else if (Sound* newSound = dynamic_cast<Sound*>(newObj)) {
-        world->addSound(newSound);
-    } else if (Emitter* newEmitter = dynamic_cast<Emitter*>(newObj)) {
-        world->emitters[newEmitter->getWorldObjectID()] = std::shared_ptr<Emitter>(newEmitter);
-    } else if (GPUParticleEmitter* newGPUEmitter = dynamic_cast<GPUParticleEmitter*>(newObj)) {
-        world->gpuParticleEmitters[newGPUEmitter->getWorldObjectID()] = std::shared_ptr<GPUParticleEmitter>(newGPUEmitter);
-    } else if (TriggerObject* newTrigger = dynamic_cast<TriggerObject*>(newObj)) {
-        world->triggers[newTrigger->getWorldObjectID()] = newTrigger;
-        world->dynamicsWorld->addCollisionObject(newTrigger->getGhostObject(),
-                                                 World::CollisionTypes::COLLIDE_TRIGGER_VOLUME | World::CollisionTypes::COLLIDE_EVERYTHING,
-                                                 World::CollisionTypes::COLLIDE_PLAYER | World::CollisionTypes::COLLIDE_EVERYTHING);
-    } else {
-        std::cerr << "Editor::copyAttachable: object " << sourceGameObject->getName() << " has clone() but no registration path in the editor, it will leak." << std::endl;
-    }
-
-    if (newParent != nullptr) {
-        //newObj currently sits at source's world position (from clone()); attachTo derives the local
-        //offset from that, keeping the same world position under newParent.
-        world->apiAccessor->attach(newObj, newParent, source->getParentBoneID(), true, true);
-    }
-
-    if (recursive) {
-        for (Attachable* child : source->getChildren()) {
-            copyAttachableRecursive(child, newObj, true, idRemap);
-        }
-    }
-
-    return newObj;
-}
-
-Attachable* Editor::copyAttachable(Attachable* source, bool recursive) {
-    std::unordered_map<uint32_t, uint32_t> idRemap;
-    buildCopyIDRemap(source, recursive, idRemap);
-    return copyAttachableRecursive(source, nullptr, recursive, idRemap);
 }
 
 void Editor::buildTreeFromAllGameObjects() {
@@ -3085,10 +2865,127 @@ void Editor::applyPendingCommands() {
     }
     std::vector<EditorCommand> commandsToApply;
     commandsToApply.swap(pendingCommands);//reseat can be queued while applying
+    WorldAPIAccessor *api = world->apiAccessor;
+    const glm::vec2 screenCenter(0.5f, 0.5f);
     for (const EditorCommand &command : commandsToApply) {
         switch (command.kind) {
-            case EditorCommand::Kind::REMOVE_MODEL:
-                applyRemoveModel(command);
+            case EditorCommand::Kind::ADD_MODEL: {
+                uint32_t modelID = api->addModelInternal(command.path, command.mass, true, command.position, glm::vec3(1.0f),
+                                                         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), command.flipAxes);
+                if (modelID != 0) {
+                    world->findModelByID(modelID)->getRigidBody()->activate();
+                }
+                finishAdd(command, modelID);
+            }
+                break;
+            case EditorCommand::Kind::ADD_POINT_LIGHT:
+                //Light's own defaults for intensity, radius, falloff and edge brightness
+                finishAdd(command, api->addLightPointAPI(GLMConverter::GLMToLimon(command.position), LimonTypes::Vec4(0.5f, 0.5f, 0.5f),
+                                                         1.0f, 20.0f, 4.0f, 0.5f));
+                break;
+            case EditorCommand::Kind::ADD_DIRECTIONAL_LIGHT:
+                finishAdd(command, api->addLightDirectionalAPI(GLMConverter::GLMToLimon(command.position), LimonTypes::Vec4(0.5f, 0.5f, 0.5f)));
+                break;
+            case EditorCommand::Kind::ADD_SOUND:
+                finishAdd(command, api->addSoundInternal(command.path, command.position));
+                break;
+            case EditorCommand::Kind::ADD_TRIGGER_VOLUME:
+                finishAdd(command, api->addTriggerVolume(command.position));
+                break;
+            case EditorCommand::Kind::ADD_PARTICLE_EMITTER:
+                finishAdd(command, api->addParticleEmitterInternal(command.name, command.path, GLMConverter::GLMToLimon(command.position),
+                                                                   GLMConverter::GLMToLimon(command.extent), GLMConverter::GLMToLimon(command.size),
+                                                                   command.count, command.lifeTime, 0.0f, true));
+                break;
+            case EditorCommand::Kind::ADD_GUI_TEXT:
+                finishAdd(command, api->addGuiTextInternal(command.path, command.count, command.name, "New Text", glm::vec3(0.0f),
+                                                           screenCenter, 0.0f, guiLayerAt(command.guiLayerIndex)));
+                break;
+            case EditorCommand::Kind::ADD_GUI_IMAGE:
+                finishAdd(command, api->addGuiImageInternal(command.path, command.name, screenCenter, 0.0f, guiLayerAt(command.guiLayerIndex)));
+                break;
+            case EditorCommand::Kind::ADD_GUI_BUTTON:
+                finishAdd(command, api->addGuiButton(command.name, command.paths, screenCenter, guiLayerAt(command.guiLayerIndex)));
+                break;
+            case EditorCommand::Kind::ADD_GUI_ANIMATION:
+                finishAdd(command, api->addGuiAnimation(command.name, command.paths, command.count, command.looped, screenCenter,
+                                                        guiLayerAt(command.guiLayerIndex)));
+                break;
+            case EditorCommand::Kind::ADD_MODEL_GROUP:
+                finishAdd(command, api->addModelGroup(command.name));
+                break;
+            case EditorCommand::Kind::ADD_CAMERA_RIG:
+                finishAdd(command, api->createCameraRig(command.name));
+                break;
+            case EditorCommand::Kind::COPY_OBJECT:
+                finishAdd(command, api->copyObjectAPI(command.objectID, command.recursive, GLMConverter::GLMToLimon(command.position)));
+                break;
+            case EditorCommand::Kind::ADD_GUI_LAYER:
+                api->addGuiLayer((uint32_t)command.guiLayerIndex);
+                break;
+            case EditorCommand::Kind::SET_SKY_BOX:
+                api->setSkyBoxInternal(command.path, command.paths[0], command.paths[1], command.paths[2], command.paths[3],
+                                       command.paths[4], command.paths[5]);
+                break;
+            case EditorCommand::Kind::REMOVE_OBJECT:
+                if (command.objectType == GameObject::ObjectTypes::MODEL) {
+                    Model *model = world->findModelByID(command.objectID);
+                    if (model != nullptr) {
+                        forgetRemovedModelTree(model);//the removal takes the children along, the editor must let go of all of them
+                        api->removeObject(command.objectID);
+                    }
+                    break;
+                }
+                forgetRemovedObject(command.objectID);//before the removal, it reads the picked object
+                switch (command.objectType) {
+                    case GameObject::ObjectTypes::TRIGGER:
+                        api->removeTriggerObject(command.objectID);
+                        break;
+                    case GameObject::ObjectTypes::GUI_TEXT:
+                    case GameObject::ObjectTypes::GUI_IMAGE:
+                    case GameObject::ObjectTypes::GUI_BUTTON:
+                    case GameObject::ObjectTypes::GUI_ANIMATION:
+                        api->removeGuiElement(command.objectID);
+                        break;
+                    case GameObject::ObjectTypes::LIGHT:
+                        api->removeLightAPI(command.objectID);
+                        break;
+                    case GameObject::ObjectTypes::SOUND:
+                        api->removeSoundAPI(command.objectID);
+                        break;
+                    case GameObject::ObjectTypes::CAMERA_RIG:
+                        api->removeCameraRig(command.objectID);
+                        break;
+                    default:
+                        reportCommandFailure("The editor can't remove object " + std::to_string(command.objectID) + ", nothing removes its type.");
+                        break;
+                }
+                break;
+            case EditorCommand::Kind::ATTACH: {
+                Attachable *child = world->findAttachableByID(command.objectID);
+                Attachable *parent = world->findAttachableByID(command.parentID);
+                if (child != nullptr && parent != nullptr) {//either may have been removed between the click and the tick
+                    api->attach(child, parent, command.boneID, true, true);
+                }
+            }
+                break;
+            case EditorCommand::Kind::DETACH: {
+                Attachable *child = world->findAttachableByID(command.objectID);
+                if (child != nullptr && child->getParentObject() != nullptr) {
+                    api->detach(child);
+                }
+            }
+                break;
+            case EditorCommand::Kind::SET_AI:
+                if (!api->setObjectAIAPI(command.objectID, command.name)) {
+                    reportCommandFailure("AI type " + command.name + " didn't create an actor, the console has why.");
+                }
+                break;
+            case EditorCommand::Kind::SET_MASS:
+                api->changeModelMass(command.objectID, command.mass);
+                break;
+            case EditorCommand::Kind::ACTIVATE_PIPELINE:
+                world->activateRenderPipeline(command.pipeline);
                 break;
             case EditorCommand::Kind::ALTER_MESH_MATERIAL:
                 if (alteredMaterialEdit.material != nullptr && alteredMaterialEdit.objectID == command.objectID &&
@@ -3119,7 +3016,7 @@ void Editor::applyPendingCommands() {
                 Model *model = world->findModelByID(command.objectID);
                 if (model != nullptr) {
                     world->reloadModelWithFlip(model, command.flipAxes);
-                    world->apiAccessor->refreshBroadphaseAabbs(model);//the shape changed while the body stayed in the world
+                    api->refreshBroadphaseAabbs(model);//the shape changed while the body stayed in the world
                 }
             }
                 break;
@@ -3127,13 +3024,50 @@ void Editor::applyPendingCommands() {
     }
 }
 
-void Editor::applyRemoveModel(const EditorCommand &command) {
-    Model *model = world->findModelByID(command.objectID);
-    if (model == nullptr) {
+
+void Editor::finishAdd(const EditorCommand &command, uint32_t addedObjectID) {
+    if (addedObjectID == 0) {
+        reportCommandFailure("The editor couldn't add an object, the console has why.");
         return;
     }
-    forgetRemovedModelTree(model);
-    world->apiAccessor->removeObject(command.objectID);
+    if (!command.select) {
+        return;
+    }
+    GameObject *addedObject = dynamic_cast<GameObject *>(world->findAttachableByID(addedObjectID));
+    if (addedObject == nullptr && world->guiElements.find(addedObjectID) != world->guiElements.end()) {
+        addedObject = dynamic_cast<GameObject *>(world->guiElements[addedObjectID]);
+    }
+    this->pickedObject = addedObject;
+    world->tagSystem.setPickedObject(addedObject);
+}
+
+GUILayer* Editor::guiLayerAt(size_t layerIndex) {
+    if (world->guiLayers.empty()) {
+        world->apiAccessor->addGuiLayer(10);//the first GUI element brings a layer
+    }
+    return world->guiLayers[layerIndex];
+}
+
+void Editor::queueRemovalOfPickedObject() {
+    pendingCommands.push_back(EditorCommand::removeObject(this->pickedObject->getWorldObjectID(), this->pickedObject->getTypeID()));
+    this->pickedObject = nullptr;//the panel closes now, the object stays until the tick
+}
+
+void Editor::reportCommandFailure(const std::string &message) {
+    std::cerr << message << std::endl;
+    world->options->getLogger()->log(Logger::log_Subsystem_EDITOR, Logger::log_level_ERROR, message);
+}
+
+void Editor::forgetRemovedObject(uint32_t objectID) {
+    cancelAnimationDefinitionFor(objectID);
+    //picked again between the click and the tick
+    if (this->pickedObject != nullptr && this->pickedObject->getWorldObjectID() == objectID) {
+        this->pickedObject = nullptr;
+    }
+    GameObject *objectToAttachAsGameObject = dynamic_cast<GameObject *>(this->objectToAttach);
+    if (objectToAttachAsGameObject != nullptr && objectToAttachAsGameObject->getWorldObjectID() == objectID) {
+        this->objectToAttach = nullptr;
+    }
 }
 
 void Editor::applyRevertAlteredMaterial(const EditorCommand &command) {
@@ -3151,15 +3085,7 @@ void Editor::applyRevertAlteredMaterial(const EditorCommand &command) {
 
 //removeObject takes the model children along, the editor must not keep pointers to any of them
 void Editor::forgetRemovedModelTree(Model *model) {
-    cancelAnimationDefinitionFor(model->getWorldObjectID());
-    //picked again between the click and the tick
-    if (this->pickedObject != nullptr && this->pickedObject->getWorldObjectID() == model->getWorldObjectID()) {
-        this->pickedObject = nullptr;
-    }
-    GameObject *objectToAttachAsGameObject = dynamic_cast<GameObject *>(this->objectToAttach);
-    if (objectToAttachAsGameObject != nullptr && objectToAttachAsGameObject->getWorldObjectID() == model->getWorldObjectID()) {
-        this->objectToAttach = nullptr;
-    }
+    forgetRemovedObject(model->getWorldObjectID());
     for (Attachable *child : model->getChildren()) {
         Model *childModel = dynamic_cast<Model *>(child);
         if (childModel != nullptr) {
@@ -3294,9 +3220,6 @@ void Editor::addGUITextControls() {
     ImGui::InputText("GUIText Name", GUITextName, sizeof(GUITextName), ImGuiInputTextFlags_CharsNoBlank);
 
     static size_t selectedLayerIndex = 0;
-    if (world->guiLayers.size() == 0) {
-        world->guiLayers.push_back(new GUILayer(world->graphicsWrapper, world->debugDrawer, 10));
-    }
     if (ImGui::BeginCombo("Layer To add", std::to_string(selectedLayerIndex).c_str())) {
         for (size_t i = 0; i < world->guiLayers.size(); ++i) {
             bool isThisLayerSelected = selectedLayerIndex == i;
@@ -3310,14 +3233,7 @@ void Editor::addGUITextControls() {
         ImGui::EndCombo();
     }
     if (ImGui::Button("Add GUI Text")) {
-        GUIText *guiText = new GUIText(world->graphicsWrapper, world->getNextObjectID(), GUITextName,
-                                       world->fontManager.getFont(selectedFontName, fontSize), "New Text", glm::vec3(0, 0, 0));
-        guiText->set2dWorldTransform(
-                glm::vec2(world->options->getScreenWidth() / 2.0f, world->options->getScreenHeight() / 2.0f), 0.0f);
-        world->guiElements[guiText->getWorldObjectID()] = guiText;
-        world->guiLayers[selectedLayerIndex]->addGuiElement(guiText);
-        this->pickedObject = guiText;
-        world->tagSystem.setPickedObject(this->pickedObject);
+        pendingCommands.push_back(EditorCommand::addGuiText(selectedFontName, (uint32_t)fontSize, GUITextName, selectedLayerIndex, true));
     }
 }
 
@@ -3337,9 +3253,6 @@ void Editor::addGUIImageControls() {
                                       &selectedAsset, ImGuiHelper::PreviewMode::Preview);
 
     static size_t selectedLayerIndex = 0;
-    if (world->guiLayers.size() == 0) {
-        world->guiLayers.push_back(new GUILayer(world->graphicsWrapper, world->debugDrawer, 10));
-    }
     static char GUIImageName[32];
     ImGui::InputText("GUI Image Name", GUIImageName, sizeof(GUIImageName), ImGuiInputTextFlags_CharsNoBlank);
     if (ImGui::BeginCombo("Layer To add", std::to_string(selectedLayerIndex).c_str())) {
@@ -3360,14 +3273,8 @@ void Editor::addGUIImageControls() {
         ImGuiHelper::ShowHelpMarker("No Asset Selected!");
     } else {
         if (ImGui::Button("Add GUI Image")) {
-            GUIImage *guiImage = new GUIImage(world->getNextObjectID(), world->options, world->assetManager, std::string(GUIImageName),
-                                              selectedAsset->fullPath);
-            guiImage->set2dWorldTransform(
-                    glm::vec2(world->options->getScreenWidth() / 2.0f, world->options->getScreenHeight() / 2.0f), 0.0f);
-            world->guiElements[guiImage->getWorldObjectID()] = guiImage;
-            world->guiLayers[selectedLayerIndex]->addGuiElement(guiImage);
-            this->pickedObject = guiImage;
-            world->tagSystem.setPickedObject(this->pickedObject);        }
+            pendingCommands.push_back(EditorCommand::addGuiImage(GUIImageName, selectedAsset->fullPath, selectedLayerIndex, true));
+        }
     }
 }
 
@@ -3440,9 +3347,6 @@ void Editor::addGUIButtonControls() {
     }
 
     static size_t selectedLayerIndex = 0;
-    if (world->guiLayers.size() == 0) {
-        world->guiLayers.push_back(new GUILayer(world->graphicsWrapper, world->debugDrawer, 10));
-    }
     if (ImGui::BeginCombo("Layer To add", std::to_string(selectedLayerIndex).c_str())) {
         for (size_t i = 0; i < world->guiLayers.size(); ++i) {
             bool isThisLayerSelected = selectedLayerIndex == i;
@@ -3480,16 +3384,7 @@ void Editor::addGUIButtonControls() {
                 name = "GuiButton";
             }
 
-            GUIButton *guiButton = new GUIButton(world->getNextObjectID(), world->assetManager, world->apiInstance,
-                                                 name,
-                                                 fileNames);
-            guiButton->set2dWorldTransform(
-                    glm::vec2(world->options->getScreenWidth() / 2.0f, world->options->getScreenHeight() / 2.0f), 0.0f);
-            world->guiElements[guiButton->getWorldObjectID()] = guiButton;
-            world->guiLayers[selectedLayerIndex]->addGuiElement(guiButton);
-
-            this->pickedObject = guiButton;
-            world->tagSystem.setPickedObject(this->pickedObject);
+            pendingCommands.push_back(EditorCommand::addGuiButton(name, fileNames, selectedLayerIndex, true));
         }
     }
 }
@@ -3522,9 +3417,6 @@ void Editor::addGUIAnimationControls() {
                                       &selectedAsset, ImGuiHelper::PreviewMode::Preview);
 
     static size_t selectedLayerIndex = 0;
-    if (world->guiLayers.size() == 0) {
-        world->guiLayers.push_back(new GUILayer(world->graphicsWrapper, world->debugDrawer, 10));
-    }
     if (ImGui::BeginCombo("Layer To add", std::to_string(selectedLayerIndex).c_str())) {
         for (size_t i = 0; i < world->guiLayers.size(); ++i) {
             bool isThisLayerSelected = selectedLayerIndex == i;
@@ -3548,14 +3440,8 @@ void Editor::addGUIAnimationControls() {
              std::vector<std::string> fileNames;
              fileNames.push_back(selectedAsset->fullPath);
 
-             GUIAnimation *guiAnimation = new GUIAnimation(world->getNextObjectID(), world->assetManager,
-                                                          std::string(GUIAnimationName),
-                                                          fileNames, world->gameTime, newAnimationFrameSpeed, isLooped);
-             guiAnimation->set2dWorldTransform(glm::vec2(world->options->getScreenWidth() / 2.0f, world->options->getScreenHeight() / 2.0f), 0.0f);
-             world->guiElements[guiAnimation->getWorldObjectID()] = guiAnimation;
-             world->guiLayers[selectedLayerIndex]->addGuiElement(guiAnimation);
-             this->pickedObject = guiAnimation;
-             world->tagSystem.setPickedObject(this->pickedObject);
+             pendingCommands.push_back(EditorCommand::addGuiAnimation(GUIAnimationName, fileNames, (uint32_t)newAnimationFrameSpeed, isLooped,
+                                                                      selectedLayerIndex, true));
          }
      }
 }
@@ -3564,7 +3450,7 @@ void Editor::addGUILayerControls() {
     static  int32_t levelSlider = 0;
     ImGui::DragInt("Layer level", &levelSlider, 1, 1, 128);
     if (ImGui::Button("Add GUI Layer")) {
-        world->guiLayers.push_back(new GUILayer(world->graphicsWrapper, world->debugDrawer, (uint32_t)levelSlider));
+        pendingCommands.push_back(EditorCommand::addGuiLayer((uint32_t)levelSlider));
     }
 }
 
@@ -3604,10 +3490,9 @@ void Editor::addParticleEmitterEditor(const glm::vec3 &newObjectPosition) {
         ImGuiHelper::ShowHelpMarker("No Name Set!");
     } else {
         if (ImGui::Button("Add Particle Emitter")) {
-            std::shared_ptr<Emitter> newEmitter = std::make_shared<Emitter>(world->getNextObjectID(), particleEmitterName, world->assetManager, selectedAsset->fullPath,
-                                                                            newObjectPosition, glm::vec3(startSphereR, startSphereR, startSphereR), size, maxCount,
-                                                                            lifeTime);
-            world->emitters[newEmitter->getWorldObjectID()] = (newEmitter);
+            pendingCommands.push_back(EditorCommand::addParticleEmitter(particleEmitterName, selectedAsset->fullPath, newObjectPosition,
+                                                                        glm::vec3(startSphereR, startSphereR, startSphereR), size,
+                                                                        (uint32_t)maxCount, (uint32_t)lifeTime, false));
         }
     }
 }
@@ -3721,9 +3606,8 @@ void Editor::addSkyBoxControls() {
                 strlen(skyBoxFrontFileName) != 0 &&
                 strlen(skyBoxBackFileName) != 0   ) {
             if(ImGui::Button("Change Sky Box")) {
-                SkyBox* newSkyBox = new SkyBox(world->getNextObjectID(), world->assetManager, selectedAssetDirectory->fullPath, skyBoxRightFileName, skyBoxLeftFileName, skyBoxTopFileName, skyBoxBottomFileName, skyBoxBackFileName, skyBoxFrontFileName);
-                delete world->sky;
-                world->sky = newSkyBox;
+                pendingCommands.push_back(EditorCommand::setSkyBox(selectedAssetDirectory->fullPath, skyBoxRightFileName, skyBoxLeftFileName,
+                                                                   skyBoxTopFileName, skyBoxBottomFileName, skyBoxBackFileName, skyBoxFrontFileName));
             }
         } else {
             ImGui::Button("Change Sky Box");
@@ -3784,7 +3668,7 @@ void Editor::drawNodeEditor() {
         ImGui::SameLine();
         if (ImGui::Button("Revert", ImVec2(120, 0))) {
             world->apiAccessor->cancelTimedEventAPI(handleId);
-            world->activateRenderPipeline(world->renderPipelineBackup);
+            pendingCommands.push_back(EditorCommand::activatePipeline(world->renderPipelineBackup));
             world->renderPipelineBackup = nullptr;
             handleId = 0;
             ImGui::CloseCurrentPopup();
@@ -3810,7 +3694,7 @@ void Editor::drawNodeEditor() {
                                         },
                                         empty);
             world->renderPipelineBackup = world->renderPipeline;
-            world->activateRenderPipeline(builtRenderPipeline);
+            pendingCommands.push_back(EditorCommand::activatePipeline(builtRenderPipeline));
         }
     }
 
