@@ -301,7 +301,7 @@ void bindLimonAPI(pybind11::module_& m) {
                  "Pause a playing sound without stopping it. Returns False if not found",
                  pybind11::arg("sound_id"))
             .def("resume_sound", &LimonAPI::resumeSound,
-                 "Resume a paused sound. Returns False if not found",
+                 "Continue a paused sound, or start any other from the beginning. Returns False if not found or nothing plays",
                  pybind11::arg("sound_id"))
             .def("set_sound_volume", &LimonAPI::setSoundVolume,
                  "Set the volume of a sound. Returns False if not found",
@@ -585,20 +585,45 @@ void bindLimonAPI(pybind11::module_& m) {
                  bool physical,
                  const glm::vec3 &position,
                  const glm::vec3 &scale,
-                 const glm::quat &orientation) {
-                  return self.addObject(model_file_path, model_weight, physical, position, scale, orientation);
+                 const glm::quat &orientation,
+                 const std::string &flip_axes) {
+                  return self.addObject(model_file_path, model_weight, physical, position, scale, orientation, flip_axes);
               },
-              "Add a new object to the scene",
+              "Add a new object to the scene. flip_axes mirrors it, any of X, Y, Z combined",
               pybind11::arg("model_file_path"),
               pybind11::arg("model_weight") = 1.0f,
               pybind11::arg("physical") = true,
               pybind11::arg("position") = glm::vec3(0, 0, 0),
               pybind11::arg("scale") = glm::vec3(1, 1, 1),
-              pybind11::arg("orientation") = glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+              pybind11::arg("orientation") = glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+              pybind11::arg("flip_axes") = "");
 
     limon.def("remove_object", &LimonAPI::removeObject,
               "Remove an object from the scene",
               pybind11::arg("object_id"), pybind11::arg("remove_children") = true);
+
+    limon.def("copy_object", &LimonAPI::copyObject,
+              "Copy an object, offset from the original. Returns the copy's ID, 0 if nothing was copied",
+              pybind11::arg("object_id"), pybind11::arg("recursive"), pybind11::arg("offset"));
+
+    limon.def("set_object_ai", &LimonAPI::setObjectAI,
+              "Give a model an AI of the named type, an empty name removes it",
+              pybind11::arg("model_id"), pybind11::arg("actor_type_name"));
+
+    limon.def("set_sky_box", &LimonAPI::setSkyBox,
+              "Replace the sky box. The faces are file names inside directory",
+              pybind11::arg("directory"), pybind11::arg("right"), pybind11::arg("left"), pybind11::arg("top"),
+              pybind11::arg("down"), pybind11::arg("back"), pybind11::arg("front"));
+
+    limon.def("add_sound", &LimonAPI::addSound,
+              "Place a sound object in the world. Unlike play_sound, it doesn't start playing, resume_sound starts it. Returns its ID",
+              pybind11::arg("sound_path"), pybind11::arg("position"), pybind11::arg("looped") = false,
+              pybind11::arg("reference_distance") = 2.0f, pybind11::arg("max_distance") = 50.0f,
+              pybind11::arg("channel") = LimonTypes::AudioChannel::SFX);
+
+    limon.def("remove_sound", &LimonAPI::removeSound,
+              "Remove a sound object. Returns False if not found",
+              pybind11::arg("sound_id"));
 
     // Player methods
     limon.def("get_player_position", [](LimonAPI &self) {

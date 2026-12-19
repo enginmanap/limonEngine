@@ -44,6 +44,27 @@ void Sound::setLoop(bool looped) {
     }
 }
 
+void Sound::setReferenceDistance(float distance) {
+    this->referenceDistance = distance;
+    if(this->soundHandleID != 0) {
+        assetManager->getAlHelper()->setDistances(soundHandleID, referenceDistance, maxDistance);
+    }
+}
+
+void Sound::setMaxDistance(float distance) {
+    this->maxDistance = distance;
+    if(this->soundHandleID != 0) {
+        assetManager->getAlHelper()->setDistances(soundHandleID, referenceDistance, maxDistance);
+    }
+}
+
+void Sound::setChannel(LimonTypes::AudioChannel channel) {
+    this->channel = channel;
+    if(this->soundHandleID != 0) {
+        assetManager->getAlHelper()->setChannel(soundHandleID, channel);
+    }
+}
+
 void Sound::setStartPosition(float startSecond) {
     this->startSecond = startSecond;
     std::cerr << "This method [setStartPosition] is not implemented yet " << std::endl;
@@ -98,9 +119,17 @@ void Sound::pause() {
     this->playState = State::PAUSED;
 }
 
-void Sound::resume() {
-    assetManager->getAlHelper()->resume(soundHandleID);
-    this->playState = State::PLAYING;
+bool Sound::resume() {
+    if (playState == State::PAUSED && soundHandleID != 0) {
+        if (!assetManager->getAlHelper()->resume(soundHandleID)) {
+            return false;
+        }
+        this->playState = State::PLAYING;
+        return true;
+    }
+    //stopped, finished or never played, there is no source left to resume
+    play();
+    return soundHandleID != 0;
 }
 
 void Sound::stopAfterFinish() {
@@ -178,13 +207,13 @@ ImGuiResult Sound::addImGuiEditorElements(const ImGuiRequest& request) {
 
     float referenceDistanceEdit = referenceDistance;
     if (ImGui::DragFloat("Reference Distance", &referenceDistanceEdit, 0.5f, 0.1f, 500.0f)) {
-        referenceDistance = referenceDistanceEdit;
+        setReferenceDistance(referenceDistanceEdit);
         result.updated = true;
     }
 
     float maxDistanceEdit = maxDistance;
     if (ImGui::DragFloat("Max Distance", &maxDistanceEdit, 1.0f, referenceDistance, 2000.0f)) {
-        maxDistance = maxDistanceEdit;
+        setMaxDistance(maxDistanceEdit);
         result.updated = true;
     }
 
@@ -203,6 +232,19 @@ ImGuiResult Sound::addImGuiEditorElements(const ImGuiRequest& request) {
     bool listenerRelativeEdit = listenerRelative;
     if (ImGui::Checkbox("Listener Relative (2D)", &listenerRelativeEdit)) {
         setWorldPosition(position, listenerRelativeEdit);
+        result.updated = true;
+    }
+
+    const char* channelNames[] = {"SFX", "Speech", "Ambient"};
+    const LimonTypes::AudioChannel channelValues[] = {LimonTypes::AudioChannel::SFX, LimonTypes::AudioChannel::SPEECH, LimonTypes::AudioChannel::AMBIENT};
+    int selectedChannel = 0;
+    if (channel == LimonTypes::AudioChannel::SPEECH) {
+        selectedChannel = 1;
+    } else if (channel == LimonTypes::AudioChannel::AMBIENT) {
+        selectedChannel = 2;
+    }
+    if (ImGui::Combo("Channel", &selectedChannel, channelNames, 3)) {
+        setChannel(channelValues[selectedChannel]);
         result.updated = true;
     }
 
@@ -245,6 +287,13 @@ void Sound::serialize(tinyxml2::XMLDocument &document, tinyxml2::XMLElement *sou
     XMLHelper::writeElement(document, soundElement, "Looped", looped);
     XMLHelper::writeElement(document, soundElement, "AutoPlay", autoPlay);
     XMLHelper::writeElement(document, soundElement, "ListenerRelative", listenerRelative);
+    const char* channelName = "SFX";
+    switch (channel) {
+        case LimonTypes::AudioChannel::SPEECH:  channelName = "SPEECH";  break;
+        case LimonTypes::AudioChannel::AMBIENT: channelName = "AMBIENT"; break;
+        default:                                channelName = "SFX";     break;//a sound can't be on MASTER or MUSIC
+    }
+    XMLHelper::writeElement(document, soundElement, "Channel", channelName);
 
     if(getParentBoneID() != -1) {
         transformation.serializeLocal(document, soundElement);
@@ -309,6 +358,22 @@ Sound *Sound::deserialize(tinyxml2::XMLElement *soundNode, std::shared_ptr<Asset
     tinyxml2::XMLElement* autoPlayEl = soundNode->FirstChildElement("AutoPlay");
     if(autoPlayEl != nullptr && autoPlayEl->GetText() != nullptr) {
         sound->setAutoPlay(std::string(autoPlayEl->GetText()) == "true");
+    }
+
+    tinyxml2::XMLElement* channelEl = soundNode->FirstChildElement("Channel");
+    if(channelEl != nullptr && channelEl->GetText() != nullptr) {//maps saved before the channel was saved have none, they stay SFX
+        std::string channelName = channelEl->GetText();
+        if(channelName == "SFX") {
+            sound->setChannel(LimonTypes::AudioChannel::SFX);
+        } else if(channelName == "SPEECH") {
+            sound->setChannel(LimonTypes::AudioChannel::SPEECH);
+        } else if(channelName == "AMBIENT") {
+            sound->setChannel(LimonTypes::AudioChannel::AMBIENT);
+        } else {
+            std::cerr << "Sound " << soundID << " has channel " << channelName << ", it must be SFX, SPEECH or AMBIENT. Skipping it." << std::endl;
+            delete sound;
+            return nullptr;
+        }
     }
 
     tinyxml2::XMLElement* listenerRelEl = soundNode->FirstChildElement("ListenerRelative");

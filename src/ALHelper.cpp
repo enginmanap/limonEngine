@@ -479,3 +479,49 @@ bool ALHelper::setLooped(uint32_t soundID, bool looped) {
         return result;
     }
 }
+
+ALHelper::PlayingSound* ALHelper::findSoundLocked(uint32_t soundID) {
+    std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>>::iterator playing = playingSounds.find(soundID);
+    if(playing != playingSounds.end()) {
+        return playing->second.get();
+    }
+    for (std::unique_ptr<PlayingSound>& request : playRequests) {
+        if(request->soundID == soundID) {
+            return request.get();
+        }
+    }
+    return nullptr;
+}
+
+bool ALHelper::setDistances(uint32_t soundID, float referenceDistance, float maxDistance) {
+    //requests move into playingSounds under playRequestLock, so both are needed for the lookup
+    playRequestLock.lock();
+    removeSoundLock.lock();
+    PlayingSound* sound = findSoundLocked(soundID);
+    if(sound != nullptr) {
+        sound->referenceDistance = referenceDistance;
+        sound->maxDistance = maxDistance;
+        if(sound->source != 0) {//a request has no source yet, startPlay applies the values
+            alSourcef(sound->source, AL_REFERENCE_DISTANCE, referenceDistance);
+            alSourcef(sound->source, AL_MAX_DISTANCE, maxDistance);
+        }
+    }
+    removeSoundLock.unlock();
+    playRequestLock.unlock();
+    return sound != nullptr;
+}
+
+bool ALHelper::setChannel(uint32_t soundID, LimonTypes::AudioChannel channel) {
+    playRequestLock.lock();
+    removeSoundLock.lock();
+    PlayingSound* sound = findSoundLocked(soundID);
+    if(sound != nullptr) {
+        sound->channel = channel;
+        if(sound->source != 0) {
+            applyEffectiveGain(*sound);
+        }
+    }
+    removeSoundLock.unlock();
+    playRequestLock.unlock();
+    return sound != nullptr;
+}

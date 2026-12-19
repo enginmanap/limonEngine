@@ -60,8 +60,16 @@ public:
     bool setGuiElementPosition(uint32_t guiElementID, const LimonTypes::Vec4& position);
     bool setGuiElementVisible(uint32_t guiElementID, bool visible);
 
+    //flipAxes mirrors the model, any of "X", "Y", "Z" combined
     uint32_t addObject(const std::string &modelFilePath, float modelWeight, bool physical, const glm::vec3 &position,
-                       const glm::vec3 &scale, const glm::quat &orientation);
+                       const glm::vec3 &scale, const glm::quat &orientation, const std::string &flipAxes = "");
+    //0 when nothing was copied. The copy is offset from the original, recursive copies the children too
+    uint32_t copyObject(uint32_t objectID, bool recursive, const LimonTypes::Vec4 &offset);
+    //an empty type name removes the AI. False when there is no such model or the type created no actor
+    bool setObjectAI(uint32_t modelID, const std::string &actorTypeName);
+    //the faces are file names inside directory
+    bool setSkyBox(const std::string &directory, const std::string &right, const std::string &left, const std::string &top,
+                   const std::string &down, const std::string &back, const std::string &front);
     bool setObjectTemporary(uint32_t modelID, bool temporary);
     bool removeObject(uint32_t objectID, const bool &removeChildren = true);
     bool attachObjectToObject(uint32_t objectID, uint32_t objectToAttachToID, const std::string &boneName = "");
@@ -91,11 +99,16 @@ public:
     uint32_t playSound(const std::string &soundPath, const glm::vec3 &position, bool positionRelative = false, bool looped = false, float referenceDistance = 2.0f, float maxDistance = 50.0f, LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX);
     bool stopSound(uint32_t soundID);
     bool pauseSound(uint32_t soundID);
+    //a paused sound continues, a stopped, finished or never played one starts from the beginning
     bool resumeSound(uint32_t soundID);
     bool setSoundVolume(uint32_t soundID, float volume);
     bool setSoundLooped(uint32_t soundID, bool looped);
     bool isSoundPlaying(uint32_t soundID);
     bool setSoundTemporary(uint32_t soundID, bool temporary);
+    //places a sound object the way the editor's Add Sound does. Unlike playSound, it doesn't start playing, resumeSound starts it
+    uint32_t addSound(const std::string &soundPath, const LimonTypes::Vec4 &position, bool looped = false, float referenceDistance = 2.0f,
+                      float maxDistance = 50.0f, LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX);
+    bool removeSound(uint32_t soundID);
 
     /** Switch the level music on the dedicated MUSIC channel. fadeSeconds > 0 crossfades. */
     bool setMusic(const std::string &musicPath, float fadeSeconds = 0.0f, bool looped = true);
@@ -359,7 +372,13 @@ private:
     std::function<std::vector<std::string>()> worldListLoadedAnimations;
     std::function<uint32_t(const std::string &, uint32_t, const std::string &, const std::string &, const glm::vec3 &, const glm::vec2 &, float)> worldAddGuiText;
     std::function<uint32_t(const std::string &, const std::string &, const LimonTypes::Vec2 &, const LimonTypes::Vec2 &, float)> worldAddGuiImage;
-    std::function<uint32_t(const std::string &, float, bool, const glm::vec3 &, const glm::vec3 &, const glm::quat &)> worldAddModel;
+    std::function<uint32_t(const std::string &, float, bool, const glm::vec3 &, const glm::vec3 &, const glm::quat &, const std::string &)> worldAddModel;
+    std::function<uint32_t(uint32_t, bool, const LimonTypes::Vec4 &)> worldCopyObject;
+    std::function<bool(uint32_t, const std::string &)> worldSetObjectAI;
+    std::function<bool(const std::string &, const std::string &, const std::string &, const std::string &,
+                       const std::string &, const std::string &, const std::string &)> worldSetSkyBox;
+    std::function<uint32_t(const std::string &, const LimonTypes::Vec4 &, bool, float, float, LimonTypes::AudioChannel)> worldAddSound;
+    std::function<bool(uint32_t)> worldRemoveSound;
     std::function<bool(uint32_t, bool)> worldSetModelTemporary;
     std::function<bool(uint32_t, const std::string &)> worldUpdateGuiText;
     std::function<bool (uint32_t)> worldRemoveGuiElement;

@@ -57,8 +57,30 @@ uint32_t LimonAPI::addGuiImage(const std::string &imageFilePath, const std::stri
 
 uint32_t LimonAPI::addObject(const std::string &modelFilePath, float modelWeight, bool physical,
                              const glm::vec3 &position,
-                             const glm::vec3 &scale, const glm::quat &orientation) {
-    return worldAddModel(modelFilePath, modelWeight, physical, position, scale, orientation);
+                             const glm::vec3 &scale, const glm::quat &orientation, const std::string &flipAxes) {
+    return worldAddModel(modelFilePath, modelWeight, physical, position, scale, orientation, flipAxes);
+}
+
+uint32_t LimonAPI::copyObject(uint32_t objectID, bool recursive, const LimonTypes::Vec4 &offset) {
+    return worldCopyObject(objectID, recursive, offset);
+}
+
+bool LimonAPI::setObjectAI(uint32_t modelID, const std::string &actorTypeName) {
+    return worldSetObjectAI(modelID, actorTypeName);
+}
+
+bool LimonAPI::setSkyBox(const std::string &directory, const std::string &right, const std::string &left, const std::string &top,
+                         const std::string &down, const std::string &back, const std::string &front) {
+    return worldSetSkyBox(directory, right, left, top, down, back, front);
+}
+
+uint32_t LimonAPI::addSound(const std::string &soundPath, const LimonTypes::Vec4 &position, bool looped, float referenceDistance,
+                            float maxDistance, LimonTypes::AudioChannel channel) {
+    return worldAddSound(soundPath, position, looped, referenceDistance, maxDistance, channel);
+}
+
+bool LimonAPI::removeSound(uint32_t soundID) {
+    return worldRemoveSound(soundID);
 }
 
 bool LimonAPI::attachObjectToObject(uint32_t objectID, uint32_t objectToAttachToID, const std::string &boneName) {

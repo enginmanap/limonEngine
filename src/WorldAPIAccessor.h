@@ -79,13 +79,16 @@ public:
 
     // Object management
     uint32_t addModelApi(const std::string& modelFilePath, float modelWeight, bool physical,
-                         const glm::vec3& position, const glm::vec3& scale, const glm::quat& orientation);
+                         const glm::vec3& position, const glm::vec3& scale, const glm::quat& orientation,
+                         const std::string& flipAxes);
     uint32_t addModelInternal(const std::string& modelFilePath, float modelWeight, bool physical,
                               const glm::vec3& position, const glm::vec3& scale, const glm::quat& orientation,
                               const std::string& flipAxes);
     uint32_t copyObjectAPI(uint32_t objectID, bool recursive, const LimonTypes::Vec4& offset);
     //an empty type removes the AI
     bool setObjectAIAPI(uint32_t modelID, const std::string& actorTypeName);
+    bool setSkyBoxAPI(const std::string& directory, const std::string& right, const std::string& left,
+                      const std::string& top, const std::string& down, const std::string& back, const std::string& front);
     void setSkyBoxInternal(const std::string& directory, const std::string& right, const std::string& left,
                            const std::string& top, const std::string& down, const std::string& back, const std::string& front);
     //editor only, not in LimonAPI
@@ -211,7 +214,11 @@ public:
     bool setSoundLooped(uint32_t soundID, bool looped);
     bool isSoundPlaying(uint32_t soundID);
     bool setSoundTemporaryAPI(uint32_t soundID, bool temporary);
-    uint32_t addSoundInternal(const std::string& soundPath, const glm::vec3& position);
+    uint32_t addSoundAPI(const std::string& soundPath, const LimonTypes::Vec4& position, bool looped, float referenceDistance,
+                         float maxDistance, LimonTypes::AudioChannel channel);
+    //the defaults are playSound's
+    uint32_t addSoundInternal(const std::string& soundPath, const glm::vec3& position, bool looped = false, float referenceDistance = 2.0f,
+                              float maxDistance = 50.0f, LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX);
     bool removeSoundAPI(uint32_t soundID);
 
     // Music (dedicated MUSIC channel, single level track, optional crossfade)

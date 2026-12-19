@@ -42,7 +42,12 @@ WorldAPIAccessor::WorldAPIAccessor(World* world, LimonAPI* limonAPI) : world(wor
     limonAPI->worldListLoadedAnimations           = std::bind(&WorldAPIAccessor::listLoadedAnimationsAPI,             this);
     limonAPI->worldAddGuiText                     = std::bind(&WorldAPIAccessor::addGuiText,                         this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6, std::placeholders::_7);
     limonAPI->worldAddGuiImage                    = std::bind(&WorldAPIAccessor::addGuiImageAPI,                     this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5);
-    limonAPI->worldAddModel                       = std::bind(&WorldAPIAccessor::addModelApi,                        this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6);
+    limonAPI->worldAddModel                       = std::bind(&WorldAPIAccessor::addModelApi,                        this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6, std::placeholders::_7);
+    limonAPI->worldCopyObject                     = std::bind(&WorldAPIAccessor::copyObjectAPI,                      this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
+    limonAPI->worldSetObjectAI                    = std::bind(&WorldAPIAccessor::setObjectAIAPI,                     this, std::placeholders::_1, std::placeholders::_2);
+    limonAPI->worldSetSkyBox                      = std::bind(&WorldAPIAccessor::setSkyBoxAPI,                       this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6, std::placeholders::_7);
+    limonAPI->worldAddSound                       = std::bind(&WorldAPIAccessor::addSoundAPI,                        this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6);
+    limonAPI->worldRemoveSound                    = std::bind(&WorldAPIAccessor::removeSoundAPI,                     this, std::placeholders::_1);
     limonAPI->worldSetModelTemporary              = std::bind(&WorldAPIAccessor::setModelTemporaryAPI,               this, std::placeholders::_1, std::placeholders::_2);
     limonAPI->worldUpdateGuiText                  = std::bind(&WorldAPIAccessor::updateGuiText,                      this, std::placeholders::_1, std::placeholders::_2);
     limonAPI->worldGetResultOfTrigger             = std::bind(&WorldAPIAccessor::getResultOfTrigger,                 this, std::placeholders::_1, std::placeholders::_2);
@@ -405,6 +410,7 @@ bool WorldAPIAccessor::removeGuiElement(uint32_t guiElementID) {
         world->onLoadAnimations.erase(temp);
 
         world->guiElements.erase(guiElementID);
+        world->unusedIDs.push(guiElementID);
         world->tagSystem.removeObject(dynamic_cast<GameObject *>(temp));
         delete temp;
         return true;
@@ -434,11 +440,12 @@ bool WorldAPIAccessor::setGuiElementVisibleAPI(uint32_t guiElementID, bool visib
 }
 
 uint32_t WorldAPIAccessor::addModelApi(const std::string &modelFilePath, float modelWeight, bool physical,
-                                       const glm::vec3 &position, const glm::vec3 &scale, const glm::quat &orientation) {
+                                       const glm::vec3 &position, const glm::vec3 &scale, const glm::quat &orientation,
+                                       const std::string &flipAxes) {
     if (!FileAccessPolicy::isAllowed(modelFilePath)) {
         return 0;
     }
-    return addModelInternal(modelFilePath, modelWeight, physical, position, scale, orientation, "");
+    return addModelInternal(modelFilePath, modelWeight, physical, position, scale, orientation, flipAxes);
 }
 
 uint32_t WorldAPIAccessor::addModelInternal(const std::string &modelFilePath, float modelWeight, bool physical,
@@ -472,6 +479,18 @@ uint32_t WorldAPIAccessor::addModelGroup(const std::string &name) {
     ModelGroup* modelGroup = new ModelGroup(world->graphicsWrapper, world->getNextObjectID(), name);
     world->modelGroups[modelGroup->getWorldObjectID()] = modelGroup;
     return modelGroup->getWorldObjectID();
+}
+
+bool WorldAPIAccessor::setSkyBoxAPI(const std::string &directory, const std::string &right, const std::string &left,
+                                    const std::string &top, const std::string &down, const std::string &back,
+                                    const std::string &front) {
+    for (const std::string &face : {right, left, top, down, back, front}) {
+        if (!FileAccessPolicy::isAllowed(directory + "/" + face)) {
+            return false;
+        }
+    }
+    setSkyBoxInternal(directory, right, left, top, down, back, front);
+    return true;
 }
 
 void WorldAPIAccessor::setSkyBoxInternal(const std::string &directory, const std::string &right, const std::string &left,
@@ -1644,8 +1663,27 @@ uint32_t WorldAPIAccessor::playSound(const std::string &soundPath, const glm::ve
     return soundID;
 }
 
-uint32_t WorldAPIAccessor::addSoundInternal(const std::string &soundPath, const glm::vec3 &position) {
+uint32_t WorldAPIAccessor::addSoundAPI(const std::string &soundPath, const LimonTypes::Vec4 &position, bool looped,
+                                       float referenceDistance, float maxDistance, LimonTypes::AudioChannel channel) {
+    if (!FileAccessPolicy::isAllowed(soundPath)) {
+        return 0;
+    }
+    return addSoundInternal(soundPath, GLMConverter::LimonToGLMV3(position), looped, referenceDistance, maxDistance, channel);
+}
+
+uint32_t WorldAPIAccessor::addSoundInternal(const std::string &soundPath, const glm::vec3 &position, bool looped,
+                                            float referenceDistance, float maxDistance, LimonTypes::AudioChannel channel) {
+    if (channel == LimonTypes::AudioChannel::MASTER ||
+        channel == LimonTypes::AudioChannel::MUSIC  ||
+        channel >= LimonTypes::AudioChannel::COUNT) {
+        std::cerr << "addSound: invalid channel, must be SFX, SPEECH, or AMBIENT." << std::endl;
+        return 0;
+    }
     Sound* sound = new Sound(world->getNextObjectID(), world->assetManager, soundPath);
+    sound->setLoop(looped);
+    sound->setReferenceDistance(referenceDistance);
+    sound->setMaxDistance(maxDistance);
+    sound->setChannel(channel);
     sound->setWorldPosition(position, false);
     world->addSound(sound);
     return sound->getWorldObjectID();
@@ -1681,8 +1719,7 @@ bool WorldAPIAccessor::resumeSound(uint32_t soundID) {
     if(it == world->sounds.end()) {
         return false;
     }
-    it->second->resume();
-    return true;
+    return it->second->resume();
 }
 
 bool WorldAPIAccessor::setSoundLooped(uint32_t soundID, bool looped) {

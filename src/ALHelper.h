@@ -110,6 +110,8 @@ private:
 
     bool startPlay(std::unique_ptr<PlayingSound> &sound);
 
+    PlayingSound* findSoundLocked(uint32_t soundID);//caller holds playRequestLock and removeSoundLock
+
     bool refreshBuffers(std::unique_ptr<PlayingSound> &sound);//this method updates some of the values of parameter
 
     uint32_t getNextRequestID(){
@@ -295,6 +297,10 @@ public:
     }
 
     bool setLooped(uint32_t soundID, bool looped);
+
+    bool setDistances(uint32_t soundID, float referenceDistance, float maxDistance);
+
+    bool setChannel(uint32_t soundID, LimonTypes::AudioChannel channel);
 };
 
 

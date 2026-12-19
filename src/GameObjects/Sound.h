@@ -68,7 +68,8 @@ public:
     void stop();
 
     void pause();
-    void resume();
+    //a paused sound continues, any other starts from the beginning. False when nothing plays
+    bool resume();
 
     void stopAfterFinish();
 
@@ -103,17 +104,13 @@ public:
         return referenceDistance;
     }
 
-    void setReferenceDistance(float distance) {
-        referenceDistance = distance;
-    }
+    void setReferenceDistance(float distance);
 
     float getMaxDistance() const {
         return maxDistance;
     }
 
-    void setMaxDistance(float distance) {
-        maxDistance = distance;
-    }
+    void setMaxDistance(float distance);
 
     bool isLooped() const {
         return looped;
@@ -135,9 +132,7 @@ public:
         return channel;
     }
 
-    void setChannel(LimonTypes::AudioChannel channel) {
-        this->channel = channel;
-    }
+    void setChannel(LimonTypes::AudioChannel channel);
 
     bool isTemporary() const {
         return temporary;
