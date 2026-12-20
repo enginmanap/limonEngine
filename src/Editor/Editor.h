@@ -17,6 +17,7 @@
 #include "Assets/Lod/LodLadder.h"
 #include "Editor/ImGuiRequest.h"
 #include "Editor/EditorCommand.h"
+#include "Assets/AssetTreeElementHandle.h"
 #include "Editor/Widgets/StageCoverage.h"
 #include "Utils/TagEdits.h"
 #include "limonAPI/LimonTypes.h"
@@ -50,6 +51,19 @@ class PackageBuilder;
 
 class Editor {
     World* world;
+    //what each asset tree selects. The asset tree owns them, ~Editor gives them back. Must stay after world, they come from its tree
+    AssetTreeElementHandle* addModelHandle;
+    AssetTreeElementHandle* addSoundHandle;
+    AssetTreeElementHandle* musicHandle;
+    AssetTreeElementHandle* loadingImageHandle;
+    AssetTreeElementHandle* guiImageHandle;
+    AssetTreeElementHandle* guiButtonHandle;
+    AssetTreeElementHandle* guiAnimationHandle;
+    AssetTreeElementHandle* particleEmitterHandle;
+    AssetTreeElementHandle* skyBoxFolderHandle;
+    AssetTreeElementHandle* skyBoxFaceHandle;
+    AssetTreeElementHandle* stepOnSoundHandle;//shared by every model's panel, it reaches them through the request
+    bool skyBoxFolderChosen = false;
 
     OptionsUtil::Options::Option<bool> occlusionDebugReverseOption;
     OptionsUtil::Options::Option<double> occlusionDebugOverlayOpacityOption;

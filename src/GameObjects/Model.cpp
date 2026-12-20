@@ -1324,19 +1324,12 @@ ImGuiResult Model::addImGuiEditorElements(const ImGuiRequest &request) {
     }
     if (ImGui::CollapsingHeader("Sound properties")) {
         ImGui::Indent(16.0f);
-        static const AssetTreeManager::AvailableAssetsNode *selectedSoundAsset = nullptr;
+        AssetTreeElementHandle* stepOnSoundHandle = request.stepOnSoundHandle;
         static char stepOnSoundFilter[32] = {0};
-        ImGui::InputText("Filter Assets ##StepOnSoundAssetTreeFilter", stepOnSoundFilter, sizeof(stepOnSoundFilter),
-                         ImGuiInputTextFlags_CharsNoBlank);
-        std::string stepOnSoundFilterStr = stepOnSoundFilter;
-        std::transform(stepOnSoundFilterStr.begin(), stepOnSoundFilterStr.end(), stepOnSoundFilterStr.begin(),
-                       ::tolower);
-        const AssetTreeManager::AvailableAssetsNode *filteredAssets = assetManager->getTree()->getAvailableAssetsTreeFiltered(
-                AssetTreeManager::Asset_type_SOUND, stepOnSoundFilterStr);
-        if(request.imgGuiHelper != nullptr) {
-            request.imgGuiHelper->buildTreeFromAssets(filteredAssets, AssetTreeManager::Asset_type_SOUND,
-                                                      "StepOnSound",
-                                                      &selectedSoundAsset);
+        if(stepOnSoundHandle != nullptr && request.imgGuiHelper != nullptr) {
+            request.imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##StepOnSoundAssetTreeFilter", stepOnSoundFilter, sizeof(stepOnSoundFilter),
+                                                              AssetTreeManager::Asset_type_SOUND, AssetTreeManager::Asset_type_SOUND, "StepOnSound",
+                                                              *stepOnSoundHandle);
         }
 
         if (this->stepOnSound != nullptr) {
@@ -1345,12 +1338,12 @@ ImGuiResult Model::addImGuiEditorElements(const ImGuiRequest &request) {
             ImGui::Text("No step on sound set.");
         }
 
-        if (selectedSoundAsset != nullptr) {
+        if (stepOnSoundHandle != nullptr && stepOnSoundHandle->isSet()) {
             if (ImGui::Button("Set Step On Sound")) {
                 if (this->stepOnSound != nullptr) {
                     this->stepOnSound->stop();
                 }
-                this->stepOnSound = std::make_shared<Sound>(0, assetManager, selectedSoundAsset->fullPath);
+                this->stepOnSound = std::make_shared<Sound>(0, assetManager, stepOnSoundHandle->getPath());
                 this->stepOnSound->changeGain(0.125f);
                 this->stepOnSound->setLoop(true);
             }

@@ -8,6 +8,7 @@
 #include <iostream>
 #include <tinyxml2.h>
 #include "../LimonFileSystem.h"
+#include "AssetTreeElementHandle.h"
 
 AssetTreeManager::AssetTreeManager() {
     loadAssetList();
@@ -32,6 +33,9 @@ AssetTreeManager::~AssetTreeManager() {
 
     for (auto tree_iterator = filteredResults.begin(); tree_iterator != filteredResults.end(); ++tree_iterator) {
         delete tree_iterator->second;
+    }
+    for (AssetTreeElementHandle* handle : handles) {
+        delete handle;
     }
 }
 
@@ -331,5 +335,98 @@ bool AssetTreeManager::applyPendingAssetListReload() {
     }
     pendingAssetsRootNode = nullptr;
     assetListVersion++;
+    for (AssetTreeElementHandle* handle : handles) {
+        if (!handle->path.empty()) {
+            setHandle(handle, handle->path);
+        }
+    }
     return true;
+}
+
+void AssetTreeManager::walkFiltered(AssetTypes type, const std::string &filter, AssetTreeVisitor &visitor, const std::string &rootPath) {
+    const AvailableAssetsNode* root = getAvailableAssetsTreeFiltered(type, filter);
+    if (root != nullptr && !rootPath.empty()) {
+        root = root->findNode(rootPath);
+    }
+    if (root != nullptr) {
+        walkRecursive(root, visitor);
+    }
+}
+
+void AssetTreeManager::walkRecursive(const AvailableAssetsNode* node, AssetTreeVisitor &visitor) {
+    if (node->assetType == Asset_type_UNKNOWN) {
+        return;
+    }
+    if (node->assetType != Asset_type_DIRECTORY) {
+        visitor.visitAsset(node->name, node->fullPath, node->assetType);
+        return;
+    }
+    if (visitor.enterFolder(node->name, node->fullPath)) {
+        for (const AvailableAssetsNode* child : node->children) {
+            walkRecursive(child, visitor);
+        }
+        visitor.leaveFolder();
+    }
+}
+
+std::vector<GraphicsProgramFiles> AssetTreeManager::getGraphicsProgramFiles() {
+    std::vector<GraphicsProgramFiles> programs;
+    std::lock_guard<std::mutex> lock(availableAssetsMutex);
+    if (availableAssetsRootNode != nullptr) {
+        findGraphicsProgramFilesRecursive(availableAssetsRootNode, programs);
+    }
+    return programs;
+}
+
+void AssetTreeManager::findGraphicsProgramFilesRecursive(const AvailableAssetsNode* node, std::vector<GraphicsProgramFiles> &programs) {
+    if (node->assetType != Asset_type_DIRECTORY) {
+        return;
+    }
+    GraphicsProgramFiles files;
+    for (const AvailableAssetsNode* child : node->children) {
+        if (child->assetType == Asset_type_DIRECTORY) {
+            findGraphicsProgramFilesRecursive(child, programs);
+        } else if (child->assetType == Asset_type_GRAPHICSPROGRAM) {
+            if (child->name == "vertex.glsl") {
+                files.vertex = child->fullPath;
+            } else if (child->name == "geometry.glsl") {
+                files.geometry = child->fullPath;
+            } else if (child->name == "fragment.glsl") {
+                files.fragment = child->fullPath;
+            }
+        }
+    }
+    if (!files.vertex.empty() && !files.fragment.empty()) {
+        programs.push_back(files);
+    }
+}
+
+AssetTreeElementHandle* AssetTreeManager::createHandle() {
+    AssetTreeElementHandle* handle = new AssetTreeElementHandle();
+    handles.push_back(handle);
+    return handle;
+}
+
+void AssetTreeManager::releaseHandle(AssetTreeElementHandle* handle) {
+    std::vector<AssetTreeElementHandle*>::iterator found = std::find(handles.begin(), handles.end(), handle);
+    if (found == handles.end()) {
+        std::cerr << "Release for an asset tree handle this tree doesn't own, ignoring it." << std::endl;
+        return;
+    }
+    handles.erase(found);
+    delete handle;
+}
+
+void AssetTreeManager::setHandle(AssetTreeElementHandle* handle, const std::string &path) {
+    handle->node = availableAssetsRootNode == nullptr ? nullptr : availableAssetsRootNode->findNode(path);
+    if (handle->node == nullptr) {
+        handle->path.clear();
+    } else {
+        handle->path = path;
+    }
+}
+
+void AssetTreeManager::clearHandle(AssetTreeElementHandle* handle) {
+    handle->path.clear();
+    handle->node = nullptr;
 }

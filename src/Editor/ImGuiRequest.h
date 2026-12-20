@@ -14,6 +14,7 @@
 #include <string>
 #include <cstdint>
 #include "limonAPI/LimonTypes.h"
+class AssetTreeElementHandle;
 class Camera;
 class ImGuiHelper;
 class Material;
@@ -78,6 +79,8 @@ struct ImGuiRequest {
     const std::vector<std::string> *suggestedTags = nullptr;
     //what the material being drawn gives an unanimated object on its own, set only while a material panel draws
     const std::vector<TagEdit> *materialDerivedTags = nullptr;
+    //the Editor's, every model's panel shares it
+    AssetTreeElementHandle *stepOnSoundHandle = nullptr;
 
     ImGuiRequest(const glm::mat4 &perspectiveCameraMatrix, const glm::mat4 &perspectiveMatrix,
                  const glm::mat4 &orthogonalMatrix, const uint32_t &screenHeight, const uint32_t &screenWidth,

@@ -15,6 +15,7 @@
 #include "../libs/ImGui/imgui.h"
 #include "Assets/AssetManager.h"
 #include "Assets/AssetTreeManager.h"
+#include "Assets/AssetTreeElementHandle.h"
 #include "Assets/TextureAsset.h"
 #include "limonAPI/Graphics/GraphicsInterface.h"
 
@@ -98,7 +99,7 @@ private:
     TexturePreviewCache previewCache;
     ImGuiImageWrapper iconWrappers[static_cast<size_t>(Icon::COUNT)];
     bool iconLoadTried[static_cast<size_t>(Icon::COUNT)] = {false, false};
-    const AssetTreeManager::AvailableAssetsNode* pickedTextureAsset = nullptr;//only one texture picker popup is open at a time
+    std::string pickedTexturePath;//only one texture picker popup is open at a time
     GraphicsInterface* graphicsWrapper = nullptr;
     OptionsUtil::Options* options;
     OptionsUtil::Options::Option<long> displayHeight;
@@ -107,50 +108,18 @@ private:
     void CreateFontsTexture();
     static const char* GetClipboardText(void*);
     static void SetClipboardText(void*, const char* text);
-    void showTexturePreviewTooltip(const AssetTreeManager::AvailableAssetsNode* node);
+    void showTexturePreviewTooltip(const std::string &texturePath);
 
-    void buildTreeFromAssetsRecursive(const AssetTreeManager::AvailableAssetsNode* assetsNode, AssetTreeManager::AssetTypes typeToShow,
-                                             const std::string &customPrefix, const AssetTreeManager::AvailableAssetsNode **selectedNode,
-                                             PreviewMode showPreview = PreviewMode::NoPreview, SelectOn selectOn = SelectOn::ClickOrFocus) {
-        if(assetsNode->assetType == AssetTreeManager::Asset_type_UNKNOWN) {
-            return;
-        }
-        bool isSelected = *selectedNode != nullptr && assetsNode->fullPath == (*selectedNode)->fullPath;
-        ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | (isSelected ? ImGuiTreeNodeFlags_Selected : 0);
-        if(assetsNode->assetType == AssetTreeManager::AssetTypes::Asset_type_DIRECTORY) {
-            if(typeToShow == AssetTreeManager::AssetTypes::Asset_type_DIRECTORY) {
-                if (ImGui::TreeNodeEx((assetsNode->name + "##"+ customPrefix + assetsNode->fullPath).c_str(),node_flags)) {
-                    if(ImGui::IsItemClicked()) {
-                        if(*selectedNode == nullptr || (*selectedNode)->fullPath != assetsNode->fullPath) {
-                            *selectedNode = assetsNode;
-                        }
-                    }
-                    for (size_t i = 0; i < assetsNode->children.size(); ++i) {
-                        buildTreeFromAssetsRecursive(assetsNode->children[i], typeToShow, customPrefix, selectedNode, showPreview, selectOn);
-                    }
-                    ImGui::TreePop();
-                }
-            } else {
-                if (ImGui::TreeNode((assetsNode->name + "##" + customPrefix + assetsNode->fullPath).c_str())) {
-                    for (size_t i = 0; i < assetsNode->children.size(); ++i) {
-                        buildTreeFromAssetsRecursive(assetsNode->children[i], typeToShow, customPrefix, selectedNode, showPreview, selectOn);
-                    }
-                    ImGui::TreePop();
-                }
-            }
-        } else if(assetsNode->assetType == typeToShow) {
-            node_flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-            ImGui::TreeNodeEx((assetsNode->name + "## " + assetsNode->fullPath).c_str(), node_flags);
-            if(ImGui::IsItemClicked() || (selectOn == SelectOn::ClickOrFocus && ImGui::IsItemFocused())) {
-                if(*selectedNode == nullptr || (*selectedNode)->fullPath != assetsNode->fullPath) {
-                    *selectedNode = assetsNode;
-                }
-            }
-            if(showPreview == PreviewMode::Preview && typeToShow == AssetTreeManager::Asset_type_TEXTURE && ImGui::IsItemHovered()) {
-                showTexturePreviewTooltip(assetsNode);
-            }
-        }
-    }
+    class AssetTreeDrawer;//walkFiltered's visitor that draws the elements, in ImGuiHelper.cpp
+
+    //treeType assets matching filter, under rootPath when given, inside a scroll box. A click writes selectedPath
+    void drawAssetTree(AssetTreeManager::AssetTypes treeType, const std::string &filter, const std::string &rootPath,
+                       AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, std::string &selectedPath,
+                       PreviewMode showPreview, SelectOn selectOn);
+
+    void drawAssetTree(AssetTreeManager::AssetTypes treeType, const std::string &filter, const std::string &rootPath,
+                       AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, AssetTreeElementHandle &selection,
+                       PreviewMode showPreview);
 
     static ImGuiKey SDL2KeyEventToImGuiKey(uint32_t keycodeInt);
 
@@ -164,27 +133,16 @@ public:
     bool        ProcessEvent(InputHandler& inputHandler);
     void RenderDrawLists(std::shared_ptr<GraphicsProgram> graphicsProgram);
 
-    /**
-     * Builds a tree view for assets.
-     *
-     * Returns true if an element is selected, and sets the selected elements full path to selectedAsset
-     *
-     * @param assetsNode Root node of the asset tree to process.
-     * @param typeToShow The type to show in the tree view. Only one type can be shown
-     * @param customPrefix Imgui mandates each item should have unique labels. If multiple trees are going to be created, different prefixes must be passed.
-     * @param selectedNode The node that was selected. Null if nothing selected, or invalid node
-     */
-    void buildTreeFromAssets(const AssetTreeManager::AvailableAssetsNode* assetsNode, AssetTreeManager::AssetTypes typeToShow,
-                                             const std::string &customPrefix, const AssetTreeManager::AvailableAssetsNode **selectedNode,
-                                             PreviewMode showPreview = PreviewMode::NoPreview, SelectOn selectOn = SelectOn::ClickOrFocus) {
-        ImGui::Separator();
-        ImGui::BeginChild(("Asset Selector##" + customPrefix).c_str(), ImVec2(0, 300), true, ImGuiWindowFlags_HorizontalScrollbar);
-        if(assetsNode != nullptr) {//possible because of filtering
-            buildTreeFromAssetsRecursive(assetsNode, typeToShow, customPrefix, selectedNode, showPreview, selectOn);
-        }
-        ImGui::EndChild();
-        ImGui::Separator();
-    }
+    //a filter box, then the treeType assets matching it as a tree of typeToShow. filter is the caller's, kept across frames.
+    //customPrefix keeps the ImGui ids of different trees apart
+    void buildFilteredTreeFromAssets(const std::string &filterLabel, char *filter, size_t filterSize, AssetTreeManager::AssetTypes treeType,
+                                     AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, AssetTreeElementHandle &selection,
+                                     PreviewMode showPreview = PreviewMode::NoPreview);
+
+    //the same tree without a filter box, only the folder at folderPath and what is inside it
+    void buildFolderTreeFromAssets(const std::string &filter, AssetTreeManager::AssetTypes treeType, const std::string &folderPath,
+                                   AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, AssetTreeElementHandle &selection,
+                                   PreviewMode showPreview = PreviewMode::NoPreview);
 
     //a Change button that opens a texture tree popup. Returns the picked texture's full path in the frame it is
     //picked, empty otherwise. idSuffix keeps pickers of different objects apart

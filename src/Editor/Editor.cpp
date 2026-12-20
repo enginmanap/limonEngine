@@ -54,7 +54,13 @@
 #include <glm/gtx/matrix_decompose.hpp>
 #include <glm/gtx/euler_angles.hpp>
 
-Editor::Editor(World *world) : world(world){
+Editor::Editor(World *world) : world(world),
+        addModelHandle(world->assetManager->getTree()->createHandle()), addSoundHandle(world->assetManager->getTree()->createHandle()),
+        musicHandle(world->assetManager->getTree()->createHandle()), loadingImageHandle(world->assetManager->getTree()->createHandle()),
+        guiImageHandle(world->assetManager->getTree()->createHandle()), guiButtonHandle(world->assetManager->getTree()->createHandle()),
+        guiAnimationHandle(world->assetManager->getTree()->createHandle()), particleEmitterHandle(world->assetManager->getTree()->createHandle()),
+        skyBoxFolderHandle(world->assetManager->getTree()->createHandle()), skyBoxFaceHandle(world->assetManager->getTree()->createHandle()),
+        stepOnSoundHandle(world->assetManager->getTree()->createHandle()) {
     occlusionDebugReverseOption = world->options->getOption<bool>(HASH("occlusion_debugReverse"));
     occlusionDebugOverlayOpacityOption = world->options->getOption<double>(HASH("occlusion_debugOverlayOpacity"));
     imgGuiHelper = new ImGuiHelper(world->assetManager, world->options);
@@ -68,6 +74,18 @@ Editor::~Editor() {
     //~World resets us while its objects are still alive, so the mesh keeping the alteration is still valid
     releaseAlteredMaterialEdit();
     holdSelectedMaterial(nullptr);
+    AssetTreeManager* assetTree = world->assetManager->getTree();
+    assetTree->releaseHandle(addModelHandle);
+    assetTree->releaseHandle(addSoundHandle);
+    assetTree->releaseHandle(musicHandle);
+    assetTree->releaseHandle(loadingImageHandle);
+    assetTree->releaseHandle(guiImageHandle);
+    assetTree->releaseHandle(guiButtonHandle);
+    assetTree->releaseHandle(guiAnimationHandle);
+    assetTree->releaseHandle(particleEmitterHandle);
+    assetTree->releaseHandle(skyBoxFolderHandle);
+    assetTree->releaseHandle(skyBoxFaceHandle);
+    assetTree->releaseHandle(stepOnSoundHandle);
     delete nodeGraph;
     delete pipelineExtension;
     delete iterationExtension;
@@ -806,6 +824,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
         collectKnownTags();
     }
     request->knownTags = &knownTags;
+    request->stepOnSoundHandle = stepOnSoundHandle;
     request->pipelineStages = &pipelineStageTags;
     request->suggestedTags = &suggestedTags;
     imgGuiHelper->NewFrame(graphicsProgram);
@@ -844,34 +863,14 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             world->tagSystem.texturesReresolved();
         }
 
-        //list available elements
-        static uint32_t lastAssetListVersion = 0;
-        static const AssetTreeManager::AvailableAssetsNode* selectedAsset = nullptr;
-        static std::string selectedAssetPath;
-        uint32_t currentAssetListVersion = world->assetManager->getTree()->getAssetListVersion();
-        if (lastAssetListVersion != currentAssetListVersion) {
-            if (selectedAsset != nullptr) {
-                const AssetTreeManager::AvailableAssetsNode* foundNode = world->assetManager->getTree()->getAvailableAssetsTree()->findNode(selectedAssetPath);
-                selectedAsset = foundNode; // null if no longer present, new pointer if still present
-            }
-            lastAssetListVersion = currentAssetListVersion;
-        }
-        if (selectedAsset != nullptr) {
-            selectedAssetPath = selectedAsset->fullPath;
-        }
         glm::vec3 newObjectPosition = world->playerCamera->getPosition() + 10.0f * world->playerCamera->getCenter();
 
 
         if (ImGui::CollapsingHeader("Add New Object")) {
             io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
             static char modelAssetFilter[32] = {0};
-            ImGui::InputText("Filter Assets ##ModelsAssetTreeFilter", modelAssetFilter, sizeof(modelAssetFilter), ImGuiInputTextFlags_CharsNoBlank);
-            std::string modelAssetFilterStr = modelAssetFilter;
-            std::transform(modelAssetFilterStr.begin(), modelAssetFilterStr.end(), modelAssetFilterStr.begin(), ::tolower);
-            const AssetTreeManager::AvailableAssetsNode* filteredAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(AssetTreeManager::Asset_type_MODEL, modelAssetFilterStr);
-            imgGuiHelper->buildTreeFromAssets(filteredAssets, AssetTreeManager::Asset_type_MODEL,
-                                              "Model",
-                                              &selectedAsset);
+            imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##ModelsAssetTreeFilter", modelAssetFilter, sizeof(modelAssetFilter),
+                                                      AssetTreeManager::Asset_type_MODEL, AssetTreeManager::Asset_type_MODEL, "Model", *addModelHandle);
             io.ConfigFlags |= !ImGuiConfigFlags_NavEnableKeyboard;
             static float newObjectWeight;
             ImGui::NewLine();
@@ -906,12 +905,12 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             ImGui::SameLine();
             ImGui::Checkbox("Flip Z##AddObject", &addFlipZ);
             ImGui::NewLine();
-            if(selectedAsset == nullptr) {
+            if(!addModelHandle->isSet()) {
                 ImGui::Button("Add Object");
                 ImGui::SameLine();
                 ImGuiHelper::ShowHelpMarker("No Asset Selected!");
             } else {
-                if (previewRenderer->updateAssetPreview(selectedAsset->fullPath, newObjectPosition, graphicsProgram)) {
+                if (previewRenderer->updateAssetPreview(addModelHandle->getPath(), newObjectPosition, graphicsProgram)) {
                     ImGui::Text("Loading...");
                 }
                 if(ImGui::Button("Add Object")) {
@@ -919,7 +918,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                     if (addFlipX) newFlipAxes += 'X';
                     if (addFlipY) newFlipAxes += 'Y';
                     if (addFlipZ) newFlipAxes += 'Z';
-                    pendingCommands.push_back(EditorCommand::addModel(selectedAsset->fullPath, newObjectWeight, newFlipAxes, newObjectPosition, true));
+                    pendingCommands.push_back(EditorCommand::addModel(addModelHandle->getPath(), newObjectWeight, newFlipAxes, newObjectPosition, true));
                 }
             }
         }
@@ -1051,18 +1050,13 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
 
         if (ImGui::CollapsingHeader("Add Sound##The header")) {
             ImGui::Indent(16.0f);
-            static const AssetTreeManager::AvailableAssetsNode* selectedAddSoundAsset = nullptr;
             static char addSoundFilter[32] = {0};
-            ImGui::InputText("Filter##AddSoundAssetFilter", addSoundFilter, sizeof(addSoundFilter), ImGuiInputTextFlags_CharsNoBlank);
-            std::string addSoundFilterStr = addSoundFilter;
-            std::transform(addSoundFilterStr.begin(), addSoundFilterStr.end(), addSoundFilterStr.begin(), ::tolower);
-            const AssetTreeManager::AvailableAssetsNode* filteredSoundAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(
-                    AssetTreeManager::Asset_type_SOUND, addSoundFilterStr);
-            imgGuiHelper->buildTreeFromAssets(filteredSoundAssets, AssetTreeManager::Asset_type_SOUND, "SoundAsset", &selectedAddSoundAsset);
+            imgGuiHelper->buildFilteredTreeFromAssets("Filter##AddSoundAssetFilter", addSoundFilter, sizeof(addSoundFilter),
+                                                      AssetTreeManager::Asset_type_SOUND, AssetTreeManager::Asset_type_SOUND, "SoundAsset", *addSoundHandle);
 
-            if(selectedAddSoundAsset != nullptr) {
+            if(addSoundHandle->isSet()) {
                 if(ImGui::Button("Place Sound at cursor position")) {
-                    pendingCommands.push_back(EditorCommand::addSound(selectedAddSoundAsset->fullPath, newObjectPosition, true));
+                    pendingCommands.push_back(EditorCommand::addSound(addSoundHandle->getPath(), newObjectPosition, true));
                 }
             } else {
                 ImGui::Button("Place Sound at cursor position");
@@ -1285,18 +1279,9 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
 
             if(ImGui::CollapsingHeader("Music")) {
                 ImGui::Indent(16.0f);
-                static const AssetTreeManager::AvailableAssetsNode *selectedSoundAsset = nullptr;
                 static char musicAssetFilter[32] = {0};
-                ImGui::InputText("Filter Assets ##MusicAssetTreeFilter", musicAssetFilter, sizeof(musicAssetFilter),
-                                 ImGuiInputTextFlags_CharsNoBlank);
-                std::string musicAssetFilterStr = musicAssetFilter;
-                std::transform(musicAssetFilterStr.begin(), musicAssetFilterStr.end(), musicAssetFilterStr.begin(),
-                               ::tolower);
-                const AssetTreeManager::AvailableAssetsNode *filteredAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(
-                        AssetTreeManager::Asset_type_SOUND, musicAssetFilterStr);
-                imgGuiHelper->buildTreeFromAssets(filteredAssets, AssetTreeManager::Asset_type_SOUND,
-                                                  "Music",
-                                                  &selectedSoundAsset);
+                imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##MusicAssetTreeFilter", musicAssetFilter, sizeof(musicAssetFilter),
+                                                          AssetTreeManager::Asset_type_SOUND, AssetTreeManager::Asset_type_SOUND, "Music", *musicHandle);
 
                 // Drive music through the same API scripts use, so editor and runtime behaviour stay identical.
                 std::string currentMusic = world->apiInstance->getMusicName();
@@ -1309,9 +1294,9 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
                 // Editor only authors which track is the level music (saved as the <Music> path).
                 // Crossfade and channel volumes are runtime concerns and have no effect here, since
                 // the editor player sets audioPlaying = false (the audio thread is paused).
-                if (selectedSoundAsset != nullptr) {
+                if (musicHandle->isSet()) {
                     if (ImGui::Button("Change Music")) {
-                        world->apiAccessor->setMusicInternal(selectedSoundAsset->fullPath, 0.0f, true);
+                        world->apiAccessor->setMusicInternal(musicHandle->getPath(), 0.0f, true);
                     }
                 } else {
                     ImGui::Button("Change Music");
@@ -1355,22 +1340,18 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             }
             if(ImGui::CollapsingHeader("LoadingImage")) {
                 ImGui::Indent(16.0f);
-                static const AssetTreeManager::AvailableAssetsNode* selectedLoadingImageAsset = nullptr;
-
                 static char loadingImageAssetFilter[32] = {0};
-                ImGui::InputText("Filter Assets ##TextureAssetTreeFilter", loadingImageAssetFilter, sizeof(loadingImageAssetFilter), ImGuiInputTextFlags_CharsNoBlank);
-                std::string loadingImageAssetFilterStr = loadingImageAssetFilter;
-                std::transform(loadingImageAssetFilterStr.begin(), loadingImageAssetFilterStr.end(), loadingImageAssetFilterStr.begin(), ::tolower);
-                const AssetTreeManager::AvailableAssetsNode* filteredAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(AssetTreeManager::Asset_type_TEXTURE, loadingImageAssetFilterStr);
-                imgGuiHelper->buildTreeFromAssets(filteredAssets, AssetTreeManager::Asset_type_TEXTURE, "LoadingImage", &selectedLoadingImageAsset, ImGuiHelper::PreviewMode::Preview);
+                imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##TextureAssetTreeFilter", loadingImageAssetFilter, sizeof(loadingImageAssetFilter),
+                                                          AssetTreeManager::Asset_type_TEXTURE, AssetTreeManager::Asset_type_TEXTURE, "LoadingImage",
+                                                          *loadingImageHandle, ImGuiHelper::PreviewMode::Preview);
 
-                if(selectedLoadingImageAsset == nullptr) {
+                if(!loadingImageHandle->isSet()) {
                     ImGui::Button("Set Loading Image");
                     ImGui::SameLine();
                     ImGuiHelper::ShowHelpMarker("No Asset Selected!");
                 } else {
                     if (ImGui::Button("Set Loading Image")) {
-                        world->loadingImage = selectedLoadingImageAsset->fullPath;
+                        world->loadingImage = loadingImageHandle->getPath();
                     }
                 }
                 if(world->loadingImage != "" ) {
@@ -3241,16 +3222,10 @@ void Editor::addGUIImageControls() {
     /**
      * For a new GUI Image we need only name and filename
      */
-    static const AssetTreeManager::AvailableAssetsNode* selectedAsset = nullptr;
-
     static char textureAssetFilter[32] = {0};
-    ImGui::InputText("Filter Assets ##TextureAssetTreeFilter", textureAssetFilter, sizeof(textureAssetFilter), ImGuiInputTextFlags_CharsNoBlank);
-    std::string textureAssetFilterStr = textureAssetFilter;
-    std::transform(textureAssetFilterStr.begin(), textureAssetFilterStr.end(), textureAssetFilterStr.begin(), ::tolower);
-    const AssetTreeManager::AvailableAssetsNode* filteredAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(AssetTreeManager::Asset_type_TEXTURE, textureAssetFilterStr);
-    imgGuiHelper->buildTreeFromAssets(filteredAssets, AssetTreeManager::Asset_type_TEXTURE,
-                                      "GUIImage",
-                                      &selectedAsset, ImGuiHelper::PreviewMode::Preview);
+    imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##TextureAssetTreeFilter", textureAssetFilter, sizeof(textureAssetFilter),
+                                              AssetTreeManager::Asset_type_TEXTURE, AssetTreeManager::Asset_type_TEXTURE, "GUIImage",
+                                              *guiImageHandle, ImGuiHelper::PreviewMode::Preview);
 
     static size_t selectedLayerIndex = 0;
     static char GUIImageName[32];
@@ -3267,13 +3242,13 @@ void Editor::addGUIImageControls() {
         }
         ImGui::EndCombo();
     }
-    if(selectedAsset == nullptr) {
+    if(!guiImageHandle->isSet()) {
         ImGui::Button("Add GUI Image");
         ImGui::SameLine();
         ImGuiHelper::ShowHelpMarker("No Asset Selected!");
     } else {
         if (ImGui::Button("Add GUI Image")) {
-            pendingCommands.push_back(EditorCommand::addGuiImage(GUIImageName, selectedAsset->fullPath, selectedLayerIndex, true));
+            pendingCommands.push_back(EditorCommand::addGuiImage(GUIImageName, guiImageHandle->getPath(), selectedLayerIndex, true));
         }
     }
 }
@@ -3283,23 +3258,17 @@ void Editor::addGUIButtonControls() {
     static char GUIButtonName[32];
     ImGui::InputText("GUI Button Name", GUIButtonName, sizeof(GUIButtonName), ImGuiInputTextFlags_CharsNoBlank);
 
-    static const AssetTreeManager::AvailableAssetsNode* selectedAssetForGUIButton = nullptr;
-
     static char textureAssetFilter[32] = {0};
-    ImGui::InputText("Filter Assets ##TextureButtonAssetTreeFilter", textureAssetFilter, sizeof(textureAssetFilter), ImGuiInputTextFlags_CharsNoBlank);
-    std::string textureAssetFilterStr = textureAssetFilter;
-    std::transform(textureAssetFilterStr.begin(), textureAssetFilterStr.end(), textureAssetFilterStr.begin(), ::tolower);
-    const AssetTreeManager::AvailableAssetsNode* filteredAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(AssetTreeManager::Asset_type_TEXTURE, textureAssetFilterStr);
-    imgGuiHelper->buildTreeFromAssets(filteredAssets, AssetTreeManager::Asset_type_TEXTURE,
-                                      "GUIButton",
-                                      &selectedAssetForGUIButton, ImGuiHelper::PreviewMode::Preview);
+    imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##TextureButtonAssetTreeFilter", textureAssetFilter, sizeof(textureAssetFilter),
+                                              AssetTreeManager::Asset_type_TEXTURE, AssetTreeManager::Asset_type_TEXTURE, "GUIButton",
+                                              *guiButtonHandle, ImGuiHelper::PreviewMode::Preview);
 
     static char GUIButtonNormalFileName[256] = {0};
     ImGui::InputText("Normal image", GUIButtonNormalFileName, sizeof(GUIButtonNormalFileName));
     ImGui::SameLine();
-    if(selectedAssetForGUIButton != nullptr) {
+    if(guiButtonHandle->isSet()) {
         if(ImGui::Button("Set##GuiButN")) {
-            strncpy(GUIButtonNormalFileName, selectedAssetForGUIButton->fullPath.c_str(), sizeof(GUIButtonNormalFileName)-1);
+            strncpy(GUIButtonNormalFileName, guiButtonHandle->getPath().c_str(), sizeof(GUIButtonNormalFileName)-1);
         }
     } else {
         ImGui::Button("Set##GuiButN");
@@ -3310,9 +3279,9 @@ void Editor::addGUIButtonControls() {
     static char GUIButtonOnHoverFileName[256] = {0};
     ImGui::InputText("On hover image", GUIButtonOnHoverFileName, sizeof(GUIButtonOnHoverFileName));
     ImGui::SameLine();
-    if(selectedAssetForGUIButton != nullptr) {
+    if(guiButtonHandle->isSet()) {
         if(ImGui::Button("Set##GuiButH")) {
-            strncpy(GUIButtonOnHoverFileName, selectedAssetForGUIButton->fullPath.c_str(), sizeof(GUIButtonOnHoverFileName)-1);
+            strncpy(GUIButtonOnHoverFileName, guiButtonHandle->getPath().c_str(), sizeof(GUIButtonOnHoverFileName)-1);
         }
     } else {
         ImGui::Button("Set##GuiButN");
@@ -3323,9 +3292,9 @@ void Editor::addGUIButtonControls() {
     static char GUIButtonOnClickFileName[256] = {0};
     ImGui::InputText("On click image", GUIButtonOnClickFileName, sizeof(GUIButtonOnClickFileName));
     ImGui::SameLine();
-    if(selectedAssetForGUIButton != nullptr) {
+    if(guiButtonHandle->isSet()) {
         if(ImGui::Button("Set##GuiButC")) {
-            strncpy(GUIButtonOnClickFileName, selectedAssetForGUIButton->fullPath.c_str(), sizeof(GUIButtonOnClickFileName)-1);
+            strncpy(GUIButtonOnClickFileName, guiButtonHandle->getPath().c_str(), sizeof(GUIButtonOnClickFileName)-1);
         }
     } else {
         ImGui::Button("Set##GuiButN");
@@ -3336,9 +3305,9 @@ void Editor::addGUIButtonControls() {
     static char GUIButtonDisabledFileName[256] = {0};
     ImGui::InputText("Disabled image", GUIButtonDisabledFileName, sizeof(GUIButtonDisabledFileName));
     ImGui::SameLine();
-    if(selectedAssetForGUIButton != nullptr) {
+    if(guiButtonHandle->isSet()) {
         if(ImGui::Button("Set##GuiButD")) {
-            strncpy(GUIButtonDisabledFileName, selectedAssetForGUIButton->fullPath.c_str(), sizeof(GUIButtonDisabledFileName)-1);
+            strncpy(GUIButtonDisabledFileName, guiButtonHandle->getPath().c_str(), sizeof(GUIButtonDisabledFileName)-1);
         }
     } else {
         ImGui::Button("Set##GuiButN");
@@ -3404,17 +3373,10 @@ void Editor::addGUIAnimationControls() {
     static bool isLooped = false;
     ImGui::Checkbox("Is Animation Looped", &isLooped);
 
-    static const AssetTreeManager::AvailableAssetsNode* selectedAsset = nullptr;
-
     static char textureAnimationAssetFilter[32] = {0};
-    ImGui::InputText("Filter Assets ##TextureAnimationAssetTreeFilter", textureAnimationAssetFilter, sizeof(textureAnimationAssetFilter), ImGuiInputTextFlags_CharsNoBlank);
-    std::string textureAssetFilterStr = textureAnimationAssetFilter;
-    std::transform(textureAssetFilterStr.begin(), textureAssetFilterStr.end(), textureAssetFilterStr.begin(), ::tolower);
-    const AssetTreeManager::AvailableAssetsNode* filteredAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(AssetTreeManager::Asset_type_TEXTURE, textureAssetFilterStr);
-
-    imgGuiHelper->buildTreeFromAssets(filteredAssets,
-                                      AssetTreeManager::AssetTypes::Asset_type_TEXTURE, "GUIAnimation",
-                                      &selectedAsset, ImGuiHelper::PreviewMode::Preview);
+    imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##TextureAnimationAssetTreeFilter", textureAnimationAssetFilter, sizeof(textureAnimationAssetFilter),
+                                              AssetTreeManager::Asset_type_TEXTURE, AssetTreeManager::Asset_type_TEXTURE, "GUIAnimation",
+                                              *guiAnimationHandle, ImGuiHelper::PreviewMode::Preview);
 
     static size_t selectedLayerIndex = 0;
     if (ImGui::BeginCombo("Layer To add", std::to_string(selectedLayerIndex).c_str())) {
@@ -3429,7 +3391,7 @@ void Editor::addGUIAnimationControls() {
         }
         ImGui::EndCombo();
      }
-     if(selectedAsset == nullptr) {
+     if(!guiAnimationHandle->isSet()) {
          ImGui::Button("Add GUI Animation");
          ImGui::SameLine();
          ImGuiHelper::ShowHelpMarker("No Asset Selected");
@@ -3438,7 +3400,7 @@ void Editor::addGUIAnimationControls() {
          if (ImGui::Button("Add GUI Animation")) {
 
              std::vector<std::string> fileNames;
-             fileNames.push_back(selectedAsset->fullPath);
+             fileNames.push_back(guiAnimationHandle->getPath());
 
              pendingCommands.push_back(EditorCommand::addGuiAnimation(GUIAnimationName, fileNames, (uint32_t)newAnimationFrameSpeed, isLooped,
                                                                       selectedLayerIndex, true));
@@ -3458,16 +3420,10 @@ void Editor::addParticleEmitterEditor(const glm::vec3 &newObjectPosition) {
     /**
      * For a new GUI Image we need only name and filename
      */
-    static const AssetTreeManager::AvailableAssetsNode* selectedAsset = nullptr;
-
     static char textureAssetFilter[32] = {0};
-    ImGui::InputText("Filter Assets ##TextureAssetTreeEmitterFilter", textureAssetFilter, sizeof(textureAssetFilter), ImGuiInputTextFlags_CharsNoBlank);
-    std::string textureAssetFilterStr = textureAssetFilter;
-    std::transform(textureAssetFilterStr.begin(), textureAssetFilterStr.end(), textureAssetFilterStr.begin(), ::tolower);
-    const AssetTreeManager::AvailableAssetsNode* filteredAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(AssetTreeManager::Asset_type_TEXTURE, textureAssetFilterStr);
-    imgGuiHelper->buildTreeFromAssets(filteredAssets, AssetTreeManager::Asset_type_TEXTURE,
-                                      "ParticleEmitter",
-                                      &selectedAsset, ImGuiHelper::PreviewMode::Preview);
+    imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##TextureAssetTreeEmitterFilter", textureAssetFilter, sizeof(textureAssetFilter),
+                                              AssetTreeManager::Asset_type_TEXTURE, AssetTreeManager::Asset_type_TEXTURE, "ParticleEmitter",
+                                              *particleEmitterHandle, ImGuiHelper::PreviewMode::Preview);
     static char particleEmitterName[32] = {0};
     ImGui::InputText("Particle Emitter Name", particleEmitterName, sizeof(particleEmitterName), ImGuiInputTextFlags_CharsNoBlank);
     //defaults matched to Model/Light/Sound/TriggerObject: spawn at newObjectPosition, reposition afterward via the gizmo.
@@ -3480,7 +3436,7 @@ void Editor::addParticleEmitterEditor(const glm::vec3 &newObjectPosition) {
     static glm::vec2 size = glm::vec2(1.0f, 1.0f);
     ImGui::DragFloat2("Particle size", glm::value_ptr(size), 0.01f, 0.01f, FLT_MAX);
 
-    if(selectedAsset == nullptr) {
+    if(!particleEmitterHandle->isSet()) {
         ImGui::Button("Add Particle Emitter");
         ImGui::SameLine();
         ImGuiHelper::ShowHelpMarker("No Asset Selected!");
@@ -3490,7 +3446,7 @@ void Editor::addParticleEmitterEditor(const glm::vec3 &newObjectPosition) {
         ImGuiHelper::ShowHelpMarker("No Name Set!");
     } else {
         if (ImGui::Button("Add Particle Emitter")) {
-            pendingCommands.push_back(EditorCommand::addParticleEmitter(particleEmitterName, selectedAsset->fullPath, newObjectPosition,
+            pendingCommands.push_back(EditorCommand::addParticleEmitter(particleEmitterName, particleEmitterHandle->getPath(), newObjectPosition,
                                                                         glm::vec3(startSphereR, startSphereR, startSphereR), size,
                                                                         (uint32_t)maxCount, (uint32_t)lifeTime, false));
         }
@@ -3499,34 +3455,33 @@ void Editor::addParticleEmitterEditor(const glm::vec3 &newObjectPosition) {
 
 void Editor::addSkyBoxControls() {
     //first, build a tree for showing directories with textures in them.
-    static const AssetTreeManager::AvailableAssetsNode* selectedSkyBoxAsset = nullptr;
-    static const AssetTreeManager::AvailableAssetsNode* selectedAssetDirectory = nullptr;
-
-    if(selectedAssetDirectory == nullptr) {
-        static char skyBoxAssetFilter[32] = {0};
-        ImGui::InputText("Filter Assets ##SkyBoxAssetTreeFilter", skyBoxAssetFilter, sizeof(skyBoxAssetFilter), ImGuiInputTextFlags_CharsNoBlank);
-        std::string skyBoxAssetFilterStr = skyBoxAssetFilter;
-        std::transform(skyBoxAssetFilterStr.begin(), skyBoxAssetFilterStr.end(), skyBoxAssetFilterStr.begin(),::tolower);
-        const AssetTreeManager::AvailableAssetsNode *filteredAssets = world->assetManager->getTree()->getAvailableAssetsTreeFiltered(AssetTreeManager::Asset_type_TEXTURE, skyBoxAssetFilterStr);
-
-        imgGuiHelper->buildTreeFromAssets(filteredAssets, AssetTreeManager::Asset_type_DIRECTORY, "SkyBox", &selectedSkyBoxAsset);
+    static char skyBoxAssetFilter[32] = {0};
+    if(!skyBoxFolderHandle->isSet()) {
+        skyBoxFolderChosen = false;//a refresh clears a folder that is gone
+    }
+    if(!skyBoxFolderChosen) {
+        imgGuiHelper->buildFilteredTreeFromAssets("Filter Assets ##SkyBoxAssetTreeFilter", skyBoxAssetFilter, sizeof(skyBoxAssetFilter),
+                                                  AssetTreeManager::Asset_type_TEXTURE, AssetTreeManager::Asset_type_DIRECTORY, "SkyBox", *skyBoxFolderHandle);
 
         if(ImGui::Button("Set Directory##SkyBox")) {
-            selectedAssetDirectory = selectedSkyBoxAsset;
+            skyBoxFolderChosen = skyBoxFolderHandle->isSet();
         }
     } else {
-        imgGuiHelper->buildTreeFromAssets(selectedAssetDirectory, AssetTreeManager::Asset_type_TEXTURE, "SkyBox", &selectedSkyBoxAsset, ImGuiHelper::PreviewMode::Preview);
+        //same filter as the folder tree, so subfolders without textures stay hidden
+        imgGuiHelper->buildFolderTreeFromAssets(skyBoxAssetFilter, AssetTreeManager::Asset_type_TEXTURE, skyBoxFolderHandle->getPath(),
+                                                AssetTreeManager::Asset_type_TEXTURE, "SkyBox", *skyBoxFaceHandle, ImGuiHelper::PreviewMode::Preview);
         if(ImGui::Button("Reset Directory##SkyBox")) {
-            selectedAssetDirectory = nullptr;
-            selectedSkyBoxAsset = nullptr;
+            skyBoxFolderChosen = false;
+            world->assetManager->getTree()->clearHandle(skyBoxFolderHandle);
+            world->assetManager->getTree()->clearHandle(skyBoxFaceHandle);
         }
 
         static char skyBoxRightFileName[256] = {0};
         ImGui::InputText("Right image", skyBoxRightFileName, sizeof(skyBoxRightFileName));
         ImGui::SameLine();
-        if(selectedSkyBoxAsset != nullptr) {
+        if(skyBoxFaceHandle->isSet()) {
             if(ImGui::Button("Set##skyBoxRight")) {
-                strncpy(skyBoxRightFileName, selectedSkyBoxAsset->name.c_str(), sizeof(skyBoxRightFileName)-1);
+                strncpy(skyBoxRightFileName, skyBoxFaceHandle->getName().c_str(), sizeof(skyBoxRightFileName)-1);
             }
         } else {
             ImGui::Button("Set##skyBoxRight");
@@ -3537,9 +3492,9 @@ void Editor::addSkyBoxControls() {
         static char skyBoxLeftFileName[256] = {0};
         ImGui::InputText("Left image", skyBoxLeftFileName, sizeof(skyBoxLeftFileName));
         ImGui::SameLine();
-        if(selectedSkyBoxAsset != nullptr) {
+        if(skyBoxFaceHandle->isSet()) {
             if(ImGui::Button("Set##skyBoxLeft")) {
-                strncpy(skyBoxLeftFileName, selectedSkyBoxAsset->name.c_str(), sizeof(skyBoxLeftFileName)-1);
+                strncpy(skyBoxLeftFileName, skyBoxFaceHandle->getName().c_str(), sizeof(skyBoxLeftFileName)-1);
             }
         } else {
             ImGui::Button("Set##skyBoxLeft");
@@ -3550,9 +3505,9 @@ void Editor::addSkyBoxControls() {
         static char skyBoxTopFileName[256] = {0};
         ImGui::InputText("Top image", skyBoxTopFileName, sizeof(skyBoxTopFileName));
         ImGui::SameLine();
-        if(selectedSkyBoxAsset != nullptr) {
+        if(skyBoxFaceHandle->isSet()) {
             if(ImGui::Button("Set##skyBoxTop")) {
-                strncpy(skyBoxTopFileName, selectedSkyBoxAsset->name.c_str(), sizeof(skyBoxTopFileName)-1);
+                strncpy(skyBoxTopFileName, skyBoxFaceHandle->getName().c_str(), sizeof(skyBoxTopFileName)-1);
             }
         } else {
             ImGui::Button("Set##skyBoxTop");
@@ -3563,9 +3518,9 @@ void Editor::addSkyBoxControls() {
         static char skyBoxBottomFileName[256] = {0};
         ImGui::InputText("Bottom image", skyBoxBottomFileName, sizeof(skyBoxBottomFileName));
         ImGui::SameLine();
-        if(selectedSkyBoxAsset != nullptr) {
+        if(skyBoxFaceHandle->isSet()) {
             if(ImGui::Button("Set##skyBoxBottom")) {
-                strncpy(skyBoxBottomFileName, selectedSkyBoxAsset->name.c_str(), sizeof(skyBoxBottomFileName)-1);
+                strncpy(skyBoxBottomFileName, skyBoxFaceHandle->getName().c_str(), sizeof(skyBoxBottomFileName)-1);
             }
         } else {
             ImGui::Button("Set##skyBoxBottom");
@@ -3576,9 +3531,9 @@ void Editor::addSkyBoxControls() {
         static char skyBoxFrontFileName[256] = {0};
         ImGui::InputText("Front image", skyBoxFrontFileName, sizeof(skyBoxFrontFileName));
         ImGui::SameLine();
-        if(selectedSkyBoxAsset != nullptr) {
+        if(skyBoxFaceHandle->isSet()) {
             if(ImGui::Button("Set##skyBoxFront")) {
-                strncpy(skyBoxFrontFileName, selectedSkyBoxAsset->name.c_str(), sizeof(skyBoxFrontFileName)-1);
+                strncpy(skyBoxFrontFileName, skyBoxFaceHandle->getName().c_str(), sizeof(skyBoxFrontFileName)-1);
             }
         } else {
             ImGui::Button("Set##skyBoxFront");
@@ -3589,9 +3544,9 @@ void Editor::addSkyBoxControls() {
         static char skyBoxBackFileName[256] = {0};
         ImGui::InputText("Back image", skyBoxBackFileName, sizeof(skyBoxBackFileName));
         ImGui::SameLine();
-        if(selectedSkyBoxAsset != nullptr) {
+        if(skyBoxFaceHandle->isSet()) {
             if(ImGui::Button("Set##skyBoxBack")) {
-                strncpy(skyBoxBackFileName, selectedSkyBoxAsset->name.c_str(), sizeof(skyBoxBackFileName)-1);
+                strncpy(skyBoxBackFileName, skyBoxFaceHandle->getName().c_str(), sizeof(skyBoxBackFileName)-1);
             }
         } else {
             ImGui::Button("Set##skyBoxBack");
@@ -3606,7 +3561,7 @@ void Editor::addSkyBoxControls() {
                 strlen(skyBoxFrontFileName) != 0 &&
                 strlen(skyBoxBackFileName) != 0   ) {
             if(ImGui::Button("Change Sky Box")) {
-                pendingCommands.push_back(EditorCommand::setSkyBox(selectedAssetDirectory->fullPath, skyBoxRightFileName, skyBoxLeftFileName,
+                pendingCommands.push_back(EditorCommand::setSkyBox(skyBoxFolderHandle->getPath(), skyBoxRightFileName, skyBoxLeftFileName,
                                                                    skyBoxTopFileName, skyBoxBottomFileName, skyBoxBackFileName, skyBoxFrontFileName));
             }
         } else {

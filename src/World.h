@@ -518,7 +518,6 @@ private:
 
 
     std::vector<std::shared_ptr<GraphicsProgram>> getAllAvailablePrograms();
-    void getAllAvailableProgramsRecursive(const AssetTreeManager::AvailableAssetsNode * currentNode, std::vector<std::shared_ptr<GraphicsProgram>> &programs);
 
 public:
     ~World();

@@ -418,8 +418,8 @@ void    ImGuiHelper::InvalidateDeviceObjects() {
     }
 }
 
-void ImGuiHelper::showTexturePreviewTooltip(const AssetTreeManager::AvailableAssetsNode* node) {
-    ImGuiImageWrapper* wrapper = previewCache.get(node->fullPath);
+void ImGuiHelper::showTexturePreviewTooltip(const std::string &texturePath) {
+    ImGuiImageWrapper* wrapper = previewCache.get(texturePath);
     if (wrapper == nullptr || wrapper->texture == nullptr) return;
 
     constexpr float maxPreviewSize = 256.0f;
@@ -446,20 +446,107 @@ TextureColorSpace ImGuiHelper::showTextureColorSpace(AssetManager *assetManager,
     return colorSpace;
 }
 
+class ImGuiHelper::AssetTreeDrawer : public AssetTreeVisitor {
+    ImGuiHelper* imGuiHelper;
+    AssetTreeManager::AssetTypes typeToShow;
+    const std::string &customPrefix;
+    std::string &selectedPath;
+    PreviewMode showPreview;
+    SelectOn selectOn;
+
+    ImGuiTreeNodeFlags selectionFlag(const std::string &path) const {
+        return (!selectedPath.empty() && path == selectedPath) ? ImGuiTreeNodeFlags_Selected : 0;
+    }
+
+public:
+    AssetTreeDrawer(ImGuiHelper* imGuiHelper, AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, std::string &selectedPath,
+                    PreviewMode showPreview, SelectOn selectOn)
+            : imGuiHelper(imGuiHelper), typeToShow(typeToShow), customPrefix(customPrefix), selectedPath(selectedPath),
+              showPreview(showPreview), selectOn(selectOn) {}
+
+    bool enterFolder(const std::string &name, const std::string &path) override {
+        if (typeToShow != AssetTreeManager::Asset_type_DIRECTORY) {
+            return ImGui::TreeNode((name + "##" + customPrefix + path).c_str());
+        }
+        ImGuiTreeNodeFlags nodeFlags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | selectionFlag(path);
+        bool open = ImGui::TreeNodeEx((name + "##" + customPrefix + path).c_str(), nodeFlags);
+        if (open && ImGui::IsItemClicked()) {
+            selectedPath = path;
+        }
+        return open;
+    }
+
+    void leaveFolder() override {
+        ImGui::TreePop();
+    }
+
+    void visitAsset(const std::string &name, const std::string &path, AssetTreeManager::AssetTypes type) override {
+        if (type != typeToShow) {
+            return;
+        }
+        ImGuiTreeNodeFlags nodeFlags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_Leaf
+                                       | ImGuiTreeNodeFlags_NoTreePushOnOpen | selectionFlag(path);
+        ImGui::TreeNodeEx((name + "## " + path).c_str(), nodeFlags);
+        if (ImGui::IsItemClicked() || (selectOn == SelectOn::ClickOrFocus && ImGui::IsItemFocused())) {
+            selectedPath = path;
+        }
+        if (showPreview == PreviewMode::Preview && typeToShow == AssetTreeManager::Asset_type_TEXTURE && ImGui::IsItemHovered()) {
+            imGuiHelper->showTexturePreviewTooltip(path);
+        }
+    }
+};
+
+void ImGuiHelper::drawAssetTree(AssetTreeManager::AssetTypes treeType, const std::string &filter, const std::string &rootPath,
+                                AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, std::string &selectedPath,
+                                PreviewMode showPreview, SelectOn selectOn) {
+    ImGui::Separator();
+    ImGui::BeginChild(("Asset Selector##" + customPrefix).c_str(), ImVec2(0, 300), true, ImGuiWindowFlags_HorizontalScrollbar);
+    AssetTreeDrawer drawer(this, typeToShow, customPrefix, selectedPath, showPreview, selectOn);
+    assetManager->getTree()->walkFiltered(treeType, filter, drawer, rootPath);
+    ImGui::EndChild();
+    ImGui::Separator();
+}
+
+void ImGuiHelper::drawAssetTree(AssetTreeManager::AssetTypes treeType, const std::string &filter, const std::string &rootPath,
+                                AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, AssetTreeElementHandle &selection,
+                                PreviewMode showPreview) {
+    std::string selectedPath = selection.getPath();
+    drawAssetTree(treeType, filter, rootPath, typeToShow, customPrefix, selectedPath, showPreview, SelectOn::ClickOrFocus);
+    if (selectedPath != selection.getPath()) {
+        assetManager->getTree()->setHandle(&selection, selectedPath);
+    }
+}
+
+void ImGuiHelper::buildFilteredTreeFromAssets(const std::string &filterLabel, char *filter, size_t filterSize, AssetTreeManager::AssetTypes treeType,
+                                              AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, AssetTreeElementHandle &selection,
+                                              PreviewMode showPreview) {
+    ImGui::InputText(filterLabel.c_str(), filter, filterSize, ImGuiInputTextFlags_CharsNoBlank);
+    drawAssetTree(treeType, filter, "", typeToShow, customPrefix, selection, showPreview);
+}
+
+void ImGuiHelper::buildFolderTreeFromAssets(const std::string &filter, AssetTreeManager::AssetTypes treeType, const std::string &folderPath,
+                                            AssetTreeManager::AssetTypes typeToShow, const std::string &customPrefix, AssetTreeElementHandle &selection,
+                                            PreviewMode showPreview) {
+    if (folderPath.empty()) {
+        return;//walkFiltered would take an empty root as the whole tree
+    }
+    drawAssetTree(treeType, filter, folderPath, typeToShow, customPrefix, selection, showPreview);
+}
+
 std::string ImGuiHelper::pickTexture(const std::string &idSuffix) {
     std::string popupName = "Select Texture##" + idSuffix;
     if (ImGui::Button(("Change##" + idSuffix).c_str())) {
-        pickedTextureAsset = nullptr;
+        pickedTexturePath.clear();
         ImGui::OpenPopup(popupName.c_str());
     }
     std::string pickedPath;
     ImGui::SetNextWindowSize(ImVec2(400.0f, 400.0f));
     if (ImGui::BeginPopup(popupName.c_str(), ImGuiWindowFlags_AlwaysAutoResize)) {
-        buildTreeFromAssets(assetManager->getTree()->getAvailableAssetsTreeFiltered(AssetTreeManager::Asset_type_TEXTURE, ""),
-                            AssetTreeManager::Asset_type_TEXTURE, "TexturePicker" + idSuffix, &pickedTextureAsset, PreviewMode::Preview, SelectOn::Click);
-        if (pickedTextureAsset != nullptr) {
-            pickedPath = pickedTextureAsset->fullPath;
-            pickedTextureAsset = nullptr;
+        drawAssetTree(AssetTreeManager::Asset_type_TEXTURE, "", "", AssetTreeManager::Asset_type_TEXTURE, "TexturePicker" + idSuffix,
+                      pickedTexturePath, PreviewMode::Preview, SelectOn::Click);
+        if (!pickedTexturePath.empty()) {
+            pickedPath = pickedTexturePath;
+            pickedTexturePath.clear();
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
