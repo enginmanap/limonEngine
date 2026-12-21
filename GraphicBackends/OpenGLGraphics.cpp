@@ -450,7 +450,7 @@ bool OpenGLGraphics::createGraphicsBackend() {
     std::cout << "Maximum number of texture image units is " << maxTextureImageUnits << std::endl;
     state = new OpenglState(maxTextureImageUnits, frameStats);
 
-    glClearColor(0.2f, 0.2f, 0.2f, 1.0f);
+    state->setClearColor(0.2f, 0.2f, 0.2f, 1.0f);
     // Setup
     //glDisable(GL_CULL_FACE);
 
@@ -793,16 +793,8 @@ OpenGLGraphics::switchRenderStage(uint32_t width, uint32_t height, uint32_t fram
     } else {
         glDisable(GL_DEPTH_TEST);
     }
-    if(depthWriteEnabled) {
-        glDepthMask(GL_TRUE);
-    } else {
-        glDepthMask(GL_FALSE);
-    }
-    if(scissorEnabled) {
-        glEnable(GL_SCISSOR_TEST);
-    } else {
-        glDisable(GL_SCISSOR_TEST);
-    }
+    state->setDepthWriteEnabled(depthWriteEnabled);
+    state->setScissorEnabled(scissorEnabled);
 
     if(clearColor && clearDepth) {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -859,16 +851,8 @@ OpenGLGraphics::switchRenderStage(uint32_t width, uint32_t height, uint32_t fram
     } else {
         glDisable(GL_DEPTH_TEST);
     }
-    if(depthWriteEnabled) {
-        glDepthMask(GL_TRUE);
-    } else {
-        glDepthMask(GL_FALSE);
-    }
-    if(scissorEnabled) {
-        glEnable(GL_SCISSOR_TEST);
-    } else {
-        glDisable(GL_SCISSOR_TEST);
-    }
+    state->setDepthWriteEnabled(depthWriteEnabled);
+    state->setScissorEnabled(scissorEnabled);
 
     //we combine diffuse+specular lighted with ambient / SSAO
     for (auto inputIt = inputs.begin(); inputIt != inputs.end(); ++inputIt) {
@@ -1207,11 +1191,13 @@ uint32_t OpenGLGraphics::createFrameBuffer(uint32_t width, uint32_t height) {
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    state->addFrameBuffer(newFrameBufferLocation);
     checkErrors("createFrameBuffer");
     return newFrameBufferLocation;
 }
 
 void OpenGLGraphics::deleteFrameBuffer(uint32_t frameBufferID) {
+    state->removeFrameBuffer(frameBufferID);
     glDeleteFramebuffers(1, &frameBufferID);
     checkErrors("deleteFrameBuffer");
 }
@@ -1219,8 +1205,6 @@ void OpenGLGraphics::deleteFrameBuffer(uint32_t frameBufferID) {
 void OpenGLGraphics::attachDrawTextureToFrameBuffer(uint32_t frameBufferID, TextureTypes textureType, uint32_t textureID,
                                                        FrameBufferAttachPoints attachPoint, int32_t layer, bool clear) {
 
-    int32_t maxDrawBuffers;
-    glGetIntegerv( GL_MAX_DRAW_BUFFERS, &maxDrawBuffers);
     glBindFramebuffer(GL_FRAMEBUFFER, frameBufferID);
 
     GLenum glAttachment = 0;
@@ -1238,24 +1222,14 @@ void OpenGLGraphics::attachDrawTextureToFrameBuffer(uint32_t frameBufferID, Text
     }
 
     if(attachPoint != OpenGLGraphics::FrameBufferAttachPoints::DEPTH) {
-        if (index >= (uint32_t)maxDrawBuffers) {
-            std::cerr << "Trying to attach to a color attachment index (" << index << ") that is higher than supported (" << maxDrawBuffers << ")" << std::endl;
+        if (index >= (uint32_t)state->getMaxDrawBuffers()) {
+            std::cerr << "Trying to attach to a color attachment index (" << index << ") that is higher than supported (" << state->getMaxDrawBuffers() << ")" << std::endl;
         } else {
-            std::vector<GLenum> drawBufferAttachments(maxDrawBuffers);
-            for (int i = 0; i < maxDrawBuffers; ++i) {
-                if (i == (int)index) {
-                    drawBufferAttachments[i] = glAttachment;
-                    if(clear) {
-                        unsigned int tempAttachmentBuffer[1] = {glAttachment};
-                        glDrawBuffers(1, tempAttachmentBuffer);
-                    }
-                } else {
-                    GLint currentAttachment;
-                    glGetIntegerv(GL_DRAW_BUFFER0 + i, &currentAttachment);
-                    drawBufferAttachments[i] = currentAttachment;
-                }
+            std::vector<GLenum>& drawBufferAttachments = state->getDrawBuffers(frameBufferID);
+            if (drawBufferAttachments[index] != glAttachment) {
+                drawBufferAttachments[index] = glAttachment;
+                glDrawBuffers(state->getMaxDrawBuffers(), drawBufferAttachments.data());
             }
-            glDrawBuffers(maxDrawBuffers, drawBufferAttachments.data());
         }
     }
 
@@ -1282,9 +1256,11 @@ void OpenGLGraphics::attachDrawTextureToFrameBuffer(uint32_t frameBufferID, Text
             break;
     }
 
-    if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+#ifndef NDEBUG
+    if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {//a driver round trip, point lights attach 7 times each per frame
         std::cerr << "frame buffer texture to attach is not complete" << std::endl;
     }
+#endif
     if(clear) {
         if(attachPoint == OpenGLGraphics::FrameBufferAttachPoints::DEPTH) {
             glClear(GL_DEPTH_BUFFER_BIT);

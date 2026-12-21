@@ -56,6 +56,12 @@ class OpenGLGraphics : public GraphicsInterface {
         //GL defaults. Every GL_CULL_FACE or glCullFace call has to go through setCullMode or restoreState, or these stop matching the context
         bool cullFaceEnabled = false;
         GLenum cullFace = GL_BACK;
+        //same for glDepthMask, GL_SCISSOR_TEST, glClearColor and glDrawBuffers: clears and attaches read these instead of asking the driver
+        bool depthWriteEnabled = true;
+        bool scissorEnabled = false;
+        GLfloat clearColor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        GLint maxDrawBuffers = 1;
+        std::unordered_map<GLuint, std::vector<GLenum>> frameBufferDrawBuffers;//framebuffer -> draw buffer n, COLORn or GL_NONE
 
         /* backup and restore part */
         GLenum last_active_texture;
@@ -141,6 +147,7 @@ class OpenGLGraphics : public GraphicsInterface {
             cullFaceEnabled = last_enable_cull_face;
             if (last_enable_depth_test) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
             if (last_enable_scissor_test) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+            scissorEnabled = last_enable_scissor_test;
             glPolygonMode(GL_FRONT_AND_BACK, last_polygon_mode[0]);
             glViewport(last_viewport[0], last_viewport[1], (GLsizei)last_viewport[2], (GLsizei)last_viewport[3]);
             glScissor(last_scissor_box[0], last_scissor_box[1], (GLsizei)last_scissor_box[2], (GLsizei)last_scissor_box[3]);
@@ -150,6 +157,72 @@ class OpenGLGraphics : public GraphicsInterface {
             memset(textures.data(), 0, textureUnitCount * sizeof(int));
             activeTextureUnit = 0;
             glActiveTexture(GL_TEXTURE0);
+            glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxDrawBuffers);
+        }
+
+        void setDepthWriteEnabled(bool enabled) {
+            if (depthWriteEnabled != enabled) {
+                glDepthMask(enabled ? GL_TRUE : GL_FALSE);
+                depthWriteEnabled = enabled;
+            }
+        }
+
+        bool isDepthWriteEnabled() const {
+            return depthWriteEnabled;
+        }
+
+        void setScissorEnabled(bool enabled) {
+            if (scissorEnabled != enabled) {
+                if (enabled) {
+                    glEnable(GL_SCISSOR_TEST);
+                } else {
+                    glDisable(GL_SCISSOR_TEST);
+                }
+                scissorEnabled = enabled;
+            }
+        }
+
+        bool isScissorEnabled() const {
+            return scissorEnabled;
+        }
+
+        void setClearColor(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) {
+            clearColor[0] = red;
+            clearColor[1] = green;
+            clearColor[2] = blue;
+            clearColor[3] = alpha;
+            glClearColor(red, green, blue, alpha);
+        }
+
+        const GLfloat* getClearColor() const {
+            return clearColor;
+        }
+
+        GLint getMaxDrawBuffers() const {
+            return maxDrawBuffers;
+        }
+
+        void addFrameBuffer(GLuint frameBufferID) {
+            frameBufferDrawBuffers[frameBufferID] = std::vector<GLenum>(maxDrawBuffers, GL_NONE);//what createFrameBuffer sets
+        }
+
+        void removeFrameBuffer(GLuint frameBufferID) {
+            frameBufferDrawBuffers.erase(frameBufferID);
+        }
+
+        //frameBufferID must be the bound one, a framebuffer addFrameBuffer never saw is asked once
+        std::vector<GLenum>& getDrawBuffers(GLuint frameBufferID) {
+            std::unordered_map<GLuint, std::vector<GLenum>>::iterator drawBuffers = frameBufferDrawBuffers.find(frameBufferID);
+            if (drawBuffers != frameBufferDrawBuffers.end()) {
+                return drawBuffers->second;
+            }
+            std::vector<GLenum> currentDrawBuffers(maxDrawBuffers, GL_NONE);
+            for (GLint drawBufferIndex = 0; drawBufferIndex < maxDrawBuffers; ++drawBufferIndex) {
+                GLint currentAttachment;
+                glGetIntegerv(GL_DRAW_BUFFER0 + drawBufferIndex, &currentAttachment);
+                currentDrawBuffers[drawBufferIndex] = (GLenum)currentAttachment;
+            }
+            return frameBufferDrawBuffers[frameBufferID] = currentDrawBuffers;
         }
 
         void activateTextureUnit(GLuint textureUnit) {
