@@ -17,6 +17,7 @@ function(find_python_environment)
     set(PY_DIST_DIR "${CMAKE_BINARY_DIR}/Python" CACHE INTERNAL "Output directory for Python distribution")
     set(PY_DIST_LIB "${PY_DIST_DIR}/lib/${PY_VER_NAME}" CACHE INTERNAL "Python library directory")
     set(PY_SRC_STDLIB "${PY_SRC_STDLIB}" CACHE INTERNAL "Python library source directory")
+    set(PY_EXECUTABLE "${Python3_EXECUTABLE}" CACHE INTERNAL "Python that compiles the bundled library, the same version as the embedded one")
 
     # Set the bundle zip path if not already defined
     if(NOT DEFINED PYTHON_BUNDLE_ZIP)
@@ -37,30 +38,6 @@ function(find_python_environment)
 endfunction()
 
 function(bundle_python_environment TARGET_NAME)
-    # -------------------------------------------------------------------------
-    # 2. DEFINE BLOAT TO REMOVE
-    # -------------------------------------------------------------------------
-    set(EXCLUSIONS
-            "**/test/**"
-            "**/tests/**"
-            "**/__pycache__/**"
-            "**/idlelib/**"
-            "**/distutils/**"
-            "**/tkinter/**"
-            "**/turtledemo/**"
-            "**/ensurepip/**"
-            "**/venv/**"
-            "**/pydoc_data/**"
-            "**/unittest/**"
-            "**/email/**"
-            "**/html/**"
-            "**/http/**"
-            "**/xml/**"
-            "*.pyc"
-            "*.pyo"
-    )
-
-
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
             COMMENT "Bundling Minimal Python Environment... PY_VER_NAME: ${PY_VER_NAME}, PYTHON_BUNDLE_ZIP: ${PYTHON_BUNDLE_ZIP}, PY_TEMP_DIR: ${PY_TEMP_DIR}, PY_DIST_DIR: ${PY_DIST_DIR}, PY_DIST_LIB: ${PY_DIST_LIB}, PY_SRC_STDLIB: ${PY_SRC_STDLIB}"
 
@@ -74,12 +51,21 @@ function(bundle_python_environment TARGET_NAME)
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${PY_SRC_STDLIB}" "${PY_TEMP_DIR}"
     )
 
-    #delete excluded files
-    foreach(PATTERN ${EXCLUSIONS})
-        add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E rm -rf "${PY_TEMP_DIR}/${PATTERN}"
-        )
-    endforeach()
+    #the list of what is removed is in the script
+    add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+            COMMENT "Removing what the embedded Python doesn't need..."
+            COMMAND ${CMAKE_COMMAND} -DDIR=${PY_TEMP_DIR} -P "${CMAKE_SOURCE_DIR}/cmake/BundlePythonExclude.cmake"
+            VERBATIM
+    )
+
+    # zipimport never writes bytecode, so a sources-only zip is compiled again by every interpreter, every world load.
+    # -b: zipimport only finds a .pyc next to its .py, never in __pycache__. Must run after the exclusions, the test
+    # folders hold files with syntax errors on purpose
+    add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+            COMMENT "Compiling Python..."
+            COMMAND "${PY_EXECUTABLE}" -m compileall -b -q -j 0 --invalidation-mode unchecked-hash "${PY_TEMP_DIR}"
+            VERBATIM
+    )
 
     # Unix-style Python installs (e.g. MSYS2) put binary extension modules inside the stdlib
     # tree at lib-dynload/, which ends up copied into PY_TEMP_DIR and needs to be moved out.
@@ -143,6 +129,36 @@ function(bundle_python_environment TARGET_NAME)
                 "${MSYS_DLL}"
                 "$<TARGET_FILE_DIR:${TARGET_NAME}>/"
         )
+
+        # The DLLs the Python DLL and the modules need (MSYS2 keeps them in its bin folder, not
+        # with the modules), otherwise ssl, ctypes, lzma etc. fail on a machine without MSYS2
+        if(CMAKE_OBJDUMP)
+            add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+                    COMMENT "Copying the DLLs Python needs..."
+                    COMMAND ${CMAKE_COMMAND} -DOBJDUMP=${CMAKE_OBJDUMP} -DPYTHON_DLL=${MSYS_DLL}
+                            -DDYNLOAD_DIR=${PY_DIST_LIB}/lib-dynload -DEXE_DIR=$<TARGET_FILE_DIR:${TARGET_NAME}>
+                            -P "${CMAKE_SOURCE_DIR}/cmake/BundlePythonWindowsDlls.cmake"
+                    VERBATIM
+            )
+        else()
+            message(WARNING "objdump not found, the DLLs Python needs are not bundled")
+        endif()
+    elseif(APPLE)
+        # The libraries the modules need (Homebrew's openssl, xz etc.), otherwise those modules fail
+        # on a machine without Homebrew
+        find_program(DYLIBBUNDLER_EXECUTABLE dylibbundler)
+        find_program(CODESIGN_EXECUTABLE codesign)
+        if(DYLIBBUNDLER_EXECUTABLE AND CODESIGN_EXECUTABLE)
+            add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+                    COMMENT "Copying the libraries the Python modules need..."
+                    COMMAND ${CMAKE_COMMAND} -DDYLIBBUNDLER=${DYLIBBUNDLER_EXECUTABLE} -DCODESIGN=${CODESIGN_EXECUTABLE}
+                            -DDYNLOAD_DIR=${PY_DIST_LIB}/lib-dynload
+                            -P "${CMAKE_SOURCE_DIR}/cmake/BundlePythonMacDylibs.cmake"
+                    VERBATIM
+            )
+        else()
+            message(WARNING "dylibbundler or codesign not found, the libraries the Python modules need are not bundled. Run 'brew install dylibbundler'")
+        endif()
     endif()
 
 endfunction()
