@@ -543,24 +543,6 @@
                 </ExtraVariables>
             </NodeType>
             <NodeType>
-                <Name>Iterate</Name>
-                <CombineInputs>False</CombineInputs>
-                <Editable>False</Editable>
-                <Inputs>
-                    <ConnectionDesc>
-                        <Name>Input</Name>
-                        <Type>Texture</Type>
-                    </ConnectionDesc>
-                </Inputs>
-                <Outputs>
-                    <ConnectionDesc>
-                        <Name>Output</Name>
-                        <Type>Texture</Type>
-                    </ConnectionDesc>
-                </Outputs>
-                <NodeExtension>IterationExtension</NodeExtension>
-            </NodeType>
-            <NodeType>
                 <Name>CombineColors</Name>
                 <CombineInputs>True</CombineInputs>
                 <Editable>False</Editable>

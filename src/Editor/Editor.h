@@ -41,7 +41,6 @@ class ClosestNotMeConvexResultCallback;
 class NodeGraph;
 class NodeType;
 class PipelineExtension;
-class IterationExtension;
 class ImGuiHelper;
 class PreviewRenderer;
 class AnimationSequenceInterface;
@@ -173,7 +172,6 @@ class Editor {
 public:
     bool showNodeGraph = false;
     PipelineExtension *pipelineExtension = nullptr;
-    IterationExtension *iterationExtension = nullptr;
     NodeGraph* nodeGraph = nullptr;
     ImGuiHelper *imgGuiHelper = nullptr;
     //Declared after imgGuiHelper on purpose: PreviewRenderer's constructor needs imgGuiHelper already built (to

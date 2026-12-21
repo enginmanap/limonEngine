@@ -87,7 +87,6 @@ class TextureAsset;
 class ALHelper;
 
 class PipelineExtension;
-class IterationExtension;
 class NodeGraph;
 class VisibilityManager;
 class FrameTimeTracker;

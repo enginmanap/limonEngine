@@ -40,7 +40,6 @@
 #include "GamePlay/APISerializer.h"
 #include "nodeGraph/src/NodeGraph.h"
 #include "NodeEditorExtensions/PipelineExtension.h"
-#include "NodeEditorExtensions/IterationExtension.h"
 #include "NodeEditorExtensions/PipelineStageExtension.h"
 #include "GameObjects/GUIText.h"
 #include "Utils/HardCodedTags.h"
@@ -88,7 +87,6 @@ Editor::~Editor() {
     assetTree->releaseHandle(stepOnSoundHandle);
     delete nodeGraph;
     delete pipelineExtension;
-    delete iterationExtension;
     delete imgGuiHelper;
     delete request;
 }
@@ -3693,11 +3691,6 @@ std::vector<NodeType*> Editor::buildAvailableNodeTypes() {
     screen->inputConnections.push_back(ConnectionDesc{"Depth", "Texture"});
     nodeTypeVector.push_back(screen);
 
-    NodeType* iterate = new NodeType{"Iterate", false, "IterationExtension", [](const NodeType* nodeType[[gnu::unused]]) -> NodeExtension* {return new IterationExtension();},
-                      {{"Input", "Texture"},},
-                       {{"Output", "Texture"},},false, {}};
-    nodeTypeVector.push_back(iterate);
-
     std::vector<std::shared_ptr<GraphicsProgram>> programs = world->getAllAvailablePrograms();
 
     for(auto program:programs) {
@@ -3819,8 +3812,6 @@ static void reconcileNodeTypes(NodeGraph* nodeGraph, PipelineExtension* pipeline
 }
 
 void Editor::createNodeGraph() {
-    this->iterationExtension = new IterationExtension();
-
     RenderMethods renderMethods = world->buildRenderMethods();
 
     GenerateEditorElementsCallback generateEditorElementsForParameters = [this](std::vector<LimonTypes::GenericParameter> &parameters, uint32_t index) {
@@ -3835,7 +3826,6 @@ void Editor::createNodeGraph() {
 
     std::unordered_map<std::string, std::function<NodeExtension*(const NodeType*)>> possibleNodeExtensions;
     possibleNodeExtensions["PipelineStageExtension"] = [this](const NodeType* nodeType) ->NodeExtension* {return new PipelineStageExtension(nodeType, this->pipelineExtension);};
-    possibleNodeExtensions["IterationExtension"] = [](const NodeType*) -> NodeExtension* {return new IterationExtension();};
 
     //same order the world loads pipelines in, so a failed pipeline opens with the graph it was built from
     const std::string configuredFileName = world->options->getOption<std::string>(HASH("render_pipeline")).getOrDefault("");
@@ -3875,7 +3865,6 @@ void Editor::loadNodeGraphFile(const std::string &fileName) {
 
     std::unordered_map<std::string, std::function<NodeExtension*(const NodeType*)>> possibleNodeExtensions;
     possibleNodeExtensions["PipelineStageExtension"] = [this](const NodeType* nodeType) ->NodeExtension* {return new PipelineStageExtension(nodeType, this->pipelineExtension);};
-    possibleNodeExtensions["IterationExtension"] = [](const NodeType*) -> NodeExtension* {return new IterationExtension();};
 
     NodeGraph* newNodeGraph = deserializeNodeGraphOfRenderPipeline(fileName, possibleEditorExtensions, possibleNodeExtensions);
     if(newNodeGraph == nullptr) {
