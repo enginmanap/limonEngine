@@ -6,29 +6,33 @@
 #include <regex>
 #include "LimonFileSystem.h"
 
-void GraphicsProgramPreprocessor::preprocess(GraphicsProgram *graphicsProgram, const std::string &headerString,
-                                             const std::unordered_map<std::string, std::shared_ptr<LimonTypes::GenericParameter>> &variablesMap) {
-    std::string shaderFiles[3];
-    std::string shaderContents[3];
-    shaderFiles[0] = graphicsProgram->getVertexShaderFile();
-    shaderFiles[1] = graphicsProgram->getGeometryShaderFile();
-    shaderFiles[2] = graphicsProgram->getFragmentShaderFile();
-
-    for (int i = 0; i < 3; ++i) {
-        if(shaderFiles[i].empty()) {
-            shaderContents[i] = "";
-            continue;
-        }
-        shaderContents[i] = readShaderCode(shaderFiles[i]);
-        // Process includes first to create a single source string
-        replaceIncludes(shaderFiles[i], shaderContents[i]);
-        // Then, process definitions on the complete source
-        replaceDefinitions(shaderContents[i], variablesMap);
-        addHeader(headerString, shaderContents[i]);
+std::string GraphicsProgramPreprocessor::loadSource(const std::string &shaderFile) {
+    if (shaderFile.empty()) {
+        return "";
     }
-    graphicsProgram->setVertexShaderContent(shaderContents[0]);
-    graphicsProgram->setGeometryShaderContent(shaderContents[1]);
-    graphicsProgram->setFragmentShaderContent(shaderContents[2]);
+    std::string source = readShaderCode(shaderFile);
+    // Process includes first to create a single source string, definitions need all of it
+    replaceIncludes(shaderFile, source);
+    return source;
+}
+
+void GraphicsProgramPreprocessor::findDefinedOptionNames(const std::string &source, std::set<std::string> &definedOptionNames) {
+    //lookahead, so a match doesn't eat the newline the next #define_option line starts with
+    std::regex definePattern("\\n#define_option ([^\\n]*)(?=\\n)");
+    for (std::sregex_iterator matchIt(source.begin(), source.end(), definePattern); matchIt != std::sregex_iterator(); ++matchIt) {
+        definedOptionNames.insert((*matchIt)[1].str());
+    }
+}
+
+std::string GraphicsProgramPreprocessor::applyOptions(const std::string &source, const std::string &headerString,
+                                                      const std::unordered_map<std::string, std::shared_ptr<LimonTypes::GenericParameter>> &variablesMap) {
+    if (source.empty()) {
+        return "";
+    }
+    std::string shaderCode = source;
+    replaceDefinitions(shaderCode, variablesMap);
+    addHeader(headerString, shaderCode);
+    return shaderCode;
 }
 
 std::string GraphicsProgramPreprocessor::readShaderCode(const std::string& shaderFile){

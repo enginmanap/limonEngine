@@ -10,9 +10,9 @@ GraphicsProgram::GraphicsProgram(AssetManager* assetManager, const std::string& 
         assetManager(assetManager), graphicsWrapper(assetManager->getGraphicsWrapper()), materialRequired(false),
         modelBoneTransformUsed(false), shadowDirectionalUsed(false), shadowPointUsed(false) {
     graphicsProgramAsset = assetManager->loadAsset<GraphicsProgramAsset>({vertexShader, fragmentShader});
-    GraphicsProgramPreprocessor::preprocess(this, assetManager->getGraphicsWrapper()->getShaderHeader(), assetManager->getGraphicsWrapper()->getOptions()->getAllOptions());
+    applyOptionsToSources();
     programID = graphicsWrapper->createGraphicsProgram(vertexShaderContent, graphicsProgramAsset->getVertexShaderFile(), "", "", fragmentShaderContent, graphicsProgramAsset->getFragmentShaderFile());
-    graphicsProgramAsset->lateInitialize(programID);
+    graphicsWrapper->initializeProgramAsset(programID, uniformMap, attributesMap, outputMap);
     this->setMaterialRequired();
     this->detectReservedTextureUnitUsage();
     graphicsWrapper->attachModelTexture(getID());
@@ -24,16 +24,23 @@ GraphicsProgram::GraphicsProgram(AssetManager* assetManager, const std::string& 
         assetManager(assetManager), graphicsWrapper(assetManager->getGraphicsWrapper()), materialRequired(false),
         modelBoneTransformUsed(false), shadowDirectionalUsed(false), shadowPointUsed(false) {
     graphicsProgramAsset = assetManager->loadAsset<GraphicsProgramAsset>({vertexShader, geometryShader, fragmentShader});
-
-    GraphicsProgramPreprocessor::preprocess(this, assetManager->getGraphicsWrapper()->getShaderHeader(), assetManager->getGraphicsWrapper()->getOptions()->getAllOptions());
+    applyOptionsToSources();
 
     programID = graphicsWrapper->createGraphicsProgram(vertexShaderContent, graphicsProgramAsset->getVertexShaderFile(), geometryShaderContent, graphicsProgramAsset->getGeometryShaderFile(), fragmentShaderContent, graphicsProgramAsset->getFragmentShaderFile());
-    graphicsProgramAsset->lateInitialize(programID);
+    graphicsWrapper->initializeProgramAsset(programID, uniformMap, attributesMap, outputMap);
     this->setMaterialRequired();
     this->detectReservedTextureUnitUsage();
     graphicsWrapper->attachModelTexture(getID());
     graphicsWrapper->attachRigTexture(getID());
     graphicsWrapper->attachModelIndicesUBO(getID());
+}
+
+void GraphicsProgram::applyOptionsToSources() {
+    const std::string &headerString = graphicsWrapper->getShaderHeader();
+    const std::unordered_map<std::string, std::shared_ptr<LimonTypes::GenericParameter>> allOptions = graphicsWrapper->getOptions()->getAllOptions();
+    vertexShaderContent = GraphicsProgramPreprocessor::applyOptions(graphicsProgramAsset->getVertexShaderSource(), headerString, allOptions);
+    geometryShaderContent = GraphicsProgramPreprocessor::applyOptions(graphicsProgramAsset->getGeometryShaderSource(), headerString, allOptions);
+    fragmentShaderContent = GraphicsProgramPreprocessor::applyOptions(graphicsProgramAsset->getFragmentShaderSource(), headerString, allOptions);
 }
 
 GraphicsProgram::~GraphicsProgram() {
@@ -48,7 +55,6 @@ GraphicsProgram::~GraphicsProgram() {
 
 
 void GraphicsProgram::setMaterialRequired() {
-    const auto& uniformMap = graphicsProgramAsset->getUniformMap();
     for (const auto& pair : uniformMap) {
         if (pair.first.rfind("MaterialInformationBlock", 0) == 0) { // We use MaterialInformationBlock name for the ubo
             materialRequired = true;
@@ -61,7 +67,6 @@ void GraphicsProgram::setMaterialRequired() {
 }
 
 void GraphicsProgram::detectReservedTextureUnitUsage() {
-    const auto& uniformMap = graphicsProgramAsset->getUniformMap();
     //allModelTransformsTexture and allBoneTransformsTexture are declared together only (both live
     //solely in the shared ModelRendering.vert header), so either one found implies both are present.
     modelBoneTransformUsed = uniformMap.find("allModelTransformsTexture") != uniformMap.end()

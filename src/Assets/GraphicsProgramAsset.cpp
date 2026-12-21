@@ -4,11 +4,19 @@
 
 #include "GraphicsProgramAsset.h"
 #include "AssetManager.h"
-#include "limonAPI/Graphics/GraphicsProgram.h"
+#include "limonAPI/Graphics/GraphicsProgramPreprocessor.h"
+
+void GraphicsProgramAsset::loadCPUPart() {
+    vertexShaderSource = GraphicsProgramPreprocessor::loadSource(vertexShader);
+    geometryShaderSource = GraphicsProgramPreprocessor::loadSource(geometryShader);
+    fragmentShaderSource = GraphicsProgramPreprocessor::loadSource(fragmentShader);
+    GraphicsProgramPreprocessor::findDefinedOptionNames(vertexShaderSource, definedOptionNames);
+    GraphicsProgramPreprocessor::findDefinedOptionNames(geometryShaderSource, definedOptionNames);
+    GraphicsProgramPreprocessor::findDefinedOptionNames(fragmentShaderSource, definedOptionNames);
+}
 
 GraphicsProgramAsset::GraphicsProgramAsset(AssetManager *assetManager, uint32_t assetID, const std::vector<std::string> &fileList) :
         Asset(assetManager, assetID, fileList) {
-    this->graphicsInterface = assetManager->getGraphicsWrapper();
     if (fileList.size() < 2) {
         std::cerr << "Graphics Program load failed because file name vector does not have 2 elements." << std::endl;
         exit(-1);
@@ -29,9 +37,3 @@ GraphicsProgramAsset::GraphicsProgramAsset(AssetManager *assetManager, uint32_t 
     }
 }
 
-void GraphicsProgramAsset::lateInitialize(uint32_t programId) {
-    if(!initialized) {
-        assetManager->getGraphicsWrapper()->initializeProgramAsset(programId, uniformMap, attributesMap, outputMap);
-        initialized =true;
-    }
-}

@@ -62,8 +62,8 @@ std::shared_ptr<GraphicsProgram> GraphicsProgramLoader::deserialize(tinyxml2::XM
             } else {
                 std::string uniformName = nameRaw;
                 std::string value = uniformNode->GetText();
-                std::unordered_map<std::string, std::shared_ptr<Uniform>>::const_iterator uniformIterator = newProgram->graphicsProgramAsset->getUniformMap().find(uniformName);
-                if (uniformIterator != newProgram->graphicsProgramAsset->getUniformMap().end()) {
+                std::unordered_map<std::string, std::shared_ptr<Uniform>>::const_iterator uniformIterator = newProgram->getUniformMap().find(uniformName);
+                if (uniformIterator != newProgram->getUniformMap().end()) {
                     if (isSamplerType(uniformIterator->second->type)) {
                         legacySamplerUnits[uniformName] = (uint32_t)std::stoul(value);
                     } else {

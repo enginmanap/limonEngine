@@ -10,6 +10,7 @@
 #include <vector>
 #include <unordered_map>
 #include <memory>
+#include <set>
 #include <Assets/GraphicsProgramAsset.h>
 #include "limonAPI/Graphics/GraphicsInterface.h"
 #include "limonAPI/Graphics/Uniform.h"
@@ -21,6 +22,10 @@ class GraphicsProgram {
     AssetManager* assetManager;
     GraphicsInterface* graphicsWrapper;
     std::shared_ptr<GraphicsProgramAsset> graphicsProgramAsset;
+    //read from this program after it links, another program from the same files may be built with other option values
+    std::unordered_map<std::string, std::shared_ptr<Uniform>> uniformMap;
+    std::unordered_map<std::string, uint32_t> attributesMap;
+    std::unordered_map<std::string, std::pair<Uniform::VariableTypes, GraphicsInterface::FrameBufferAttachPoints>> outputMap;
     std::unordered_map<std::shared_ptr<Uniform>, std::string> presetUniformValues;
     std::unordered_map<std::string, int32_t> textureUnits;//filled by GraphicsPipeline::assignTextureUnits, for samplers the render method binds itself
     bool materialRequired;
@@ -30,6 +35,7 @@ class GraphicsProgram {
     uint32_t programID;
     std::string vertexShaderContent, geometryShaderContent, fragmentShaderContent;
 
+    void applyOptionsToSources();
     void setMaterialRequired();
     //detects, from the reflected uniform map, whether this program reads the model/bone transform textures or shadow maps
     void detectReservedTextureUnitUsage();
@@ -39,7 +45,11 @@ public:
     GraphicsProgram(AssetManager* assetManager, const std::string& vertexShader, const std::string& geometryShader, const std::string& fragmentShader);
 
     uint32_t getAttributeLocation(const std::string& attributeName) {
-        return graphicsProgramAsset->getAttributeLocation(attributeName);
+        std::unordered_map<std::string, uint32_t>::const_iterator attributeIt = attributesMap.find(attributeName);
+        if(attributeIt != attributesMap.end()) {
+            return attributeIt->second;
+        }
+        return 0;
     }
 
     ~GraphicsProgram();
@@ -47,27 +57,43 @@ public:
     uint32_t getID() const { return programID; }
 
     const std::unordered_map<std::string, std::shared_ptr<Uniform>> &getUniformMap() const {
-        return graphicsProgramAsset->getUniformMap();
+        return uniformMap;
     }
 
     const std::unordered_map<std::string, std::pair<Uniform::VariableTypes, GraphicsInterface::FrameBufferAttachPoints>> &getOutputMap() const {
-        return graphicsProgramAsset->getOutputMap();
+        return outputMap;
     }
 
     bool setUniform(const std::string &uniformName, const glm::mat4 &matrix) {
-        return graphicsProgramAsset->setUniform(this->programID, uniformName, matrix);
+        std::unordered_map<std::string, std::shared_ptr<Uniform>>::const_iterator uniformIt = uniformMap.find(uniformName);
+        if(uniformIt != uniformMap.end() && uniformIt->second->type == Uniform::VariableTypes::FLOAT_MAT4) {
+            return graphicsWrapper->setUniform(programID, uniformIt->second->location, matrix);
+        }
+        return false;
     }
 
     bool setUniform(const std::string &uniformName, const glm::vec3 &vector) {
-        return graphicsProgramAsset->setUniform(this->programID, uniformName, vector);
+        std::unordered_map<std::string, std::shared_ptr<Uniform>>::const_iterator uniformIt = uniformMap.find(uniformName);
+        if(uniformIt != uniformMap.end() && uniformIt->second->type == Uniform::VariableTypes::FLOAT_VEC3) {
+            return graphicsWrapper->setUniform(programID, uniformIt->second->location, vector);
+        }
+        return false;
     }
 
     bool setUniform(const std::string &uniformName, const std::vector<glm::vec3> &vectorArray) {
-        return graphicsProgramAsset->setUniform(this->programID, uniformName, vectorArray);
+        std::unordered_map<std::string, std::shared_ptr<Uniform>>::const_iterator uniformIt = uniformMap.find(uniformName);
+        if(uniformIt != uniformMap.end() && uniformIt->second->type == Uniform::VariableTypes::FLOAT_VEC3) {
+            return graphicsWrapper->setUniform(programID, uniformIt->second->location, vectorArray);
+        }
+        return false;
     }
 
     bool setUniform(const std::string &uniformName, const float value) {
-        return graphicsProgramAsset->setUniform(this->programID, uniformName, value);
+        std::unordered_map<std::string, std::shared_ptr<Uniform>>::const_iterator uniformIt = uniformMap.find(uniformName);
+        if(uniformIt != uniformMap.end() && uniformIt->second->type == Uniform::VariableTypes::FLOAT) {
+            return graphicsWrapper->setUniform(programID, uniformIt->second->location, value);
+        }
+        return false;
     }
 /**
  * This method is used to set samplers, so it can alter int uniforms, and sampler uniforms.
@@ -76,11 +102,26 @@ public:
  * @return
  */
     bool setUniform(const std::string &uniformName, const int value) {
-        return graphicsProgramAsset->setUniform(this->programID, uniformName, value);
+        std::unordered_map<std::string, std::shared_ptr<Uniform>>::const_iterator uniformIt = uniformMap.find(uniformName);
+        if(uniformIt != uniformMap.end() &&
+            (uniformIt->second->type == Uniform::VariableTypes::BOOL ||
+             uniformIt->second->type == Uniform::VariableTypes::INT ||
+             uniformIt->second->type == Uniform::VariableTypes::CUBEMAP ||
+             uniformIt->second->type == Uniform::VariableTypes::CUBEMAP_ARRAY ||
+             uniformIt->second->type == Uniform::VariableTypes::TEXTURE_2D ||
+             uniformIt->second->type == Uniform::VariableTypes::TEXTURE_2D_ARRAY))  {
+            return graphicsWrapper->setUniform(programID, uniformIt->second->location, value);
+        }
+        return false;
     }
 
     bool setUniformArray(const std::string &uniformArrayName, const std::vector<glm::mat4> &matrix) {
-        return graphicsProgramAsset->setUniformArray(this->programID, uniformArrayName, matrix);
+        std::unordered_map<std::string, std::shared_ptr<Uniform>>::const_iterator uniformIt = uniformMap.find(uniformArrayName);
+        if(uniformIt != uniformMap.end() && uniformIt->second->type == Uniform::VariableTypes::FLOAT_MAT4) {
+            //FIXME this should have a control of some sort
+            return graphicsWrapper->setUniformArray(programID, uniformIt->second->location, matrix);
+        }
+        return false;
     }
 
     const std::string &getProgramName() const {
@@ -114,6 +155,11 @@ public:
 
     const std::string &getFragmentShaderFile() const {
         return graphicsProgramAsset->getFragmentShaderFile();
+    }
+
+    //the options its shaders define with #define_option
+    const std::set<std::string> &getDefinedOptionNames() const {
+        return graphicsProgramAsset->getDefinedOptionNames();
     }
 
     void setFragmentShaderContent(const std::string &fragmentShaderContent) {
