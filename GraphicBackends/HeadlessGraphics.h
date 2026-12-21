@@ -73,6 +73,7 @@ public:
     uint32_t createFrameBuffer(uint32_t width, uint32_t height) override;
     void deleteFrameBuffer(uint32_t frameBufferID) override;
     void attachDrawTextureToFrameBuffer(uint32_t frameBufferID, TextureTypes textureType, uint32_t textureID, FrameBufferAttachPoints attachPoint, int32_t layer, bool clear) override;
+    void clearFrameBufferAttachment(uint32_t frameBufferID, FrameBufferAttachPoints attachPoint) override;
 
     void attachTexture(unsigned int textureID, unsigned int attachPoint) override;
     void attach2DArrayTexture(unsigned int textureID, unsigned int attachPoint) override;

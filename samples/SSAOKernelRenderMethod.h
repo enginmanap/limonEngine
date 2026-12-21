@@ -42,6 +42,10 @@ public:
         return "SSAOKernelRenderMethod";
     }
 
+    bool canClearOwnLayers() const override {
+        return false;
+    }
+
     void setupQuad();
 };
 

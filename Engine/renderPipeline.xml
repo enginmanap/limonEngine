@@ -822,7 +822,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>MethodClears</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>True</DepthWriteEnabled>
@@ -969,7 +969,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>None</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>True</BlendEnabled>
                     <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
@@ -1045,7 +1045,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>True</ClearBefore>
+                    <ClearMode>MethodClears</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>True</DepthWriteEnabled>
@@ -1141,7 +1141,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>True</DepthWriteEnabled>
@@ -1267,7 +1267,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>True</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>False</DepthWriteEnabled>
@@ -1469,7 +1469,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>True</ClearBefore>
+                    <ClearMode>Force</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>True</DepthWriteEnabled>
@@ -1589,7 +1589,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>True</ClearBefore>
+                    <ClearMode>Force</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>False</DepthTestEnabled>
                     <DepthWriteEnabled>False</DepthWriteEnabled>
@@ -1692,7 +1692,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>True</ClearBefore>
+                    <ClearMode>Force</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>False</DepthTestEnabled>
                     <DepthWriteEnabled>False</DepthWriteEnabled>
@@ -1781,7 +1781,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>None</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>True</BlendEnabled>
                     <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
@@ -1871,7 +1871,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>None</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>True</BlendEnabled>
                     <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
@@ -1961,7 +1961,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>None</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>True</BlendEnabled>
                     <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
@@ -2051,7 +2051,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>True</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>False</DepthWriteEnabled>
@@ -2140,7 +2140,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>True</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>False</DepthWriteEnabled>
@@ -2247,7 +2247,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>True</ClearBefore>
+                    <ClearMode>Force</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>True</DepthWriteEnabled>
@@ -2378,7 +2378,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>True</DepthWriteEnabled>
@@ -2511,7 +2511,7 @@
                 <NodeExtension>
                     <Name>PipelineStageExtension</Name>
                     <CullMode>Back</CullMode>
-                    <ClearBefore>False</ClearBefore>
+                    <ClearMode>Combine</ClearMode>
                     <BlendEnabled>False</BlendEnabled>
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>True</DepthWriteEnabled>
@@ -2872,6 +2872,7 @@
                     <Method>
                         <Name>All point shadows</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>True</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/ShadowMapPoint/vertex.glsl</VertexShader>
                             <GeometryShader>./Engine/Shaders/ShadowMapPoint/geometry.glsl</GeometryShader>
@@ -2879,7 +2880,7 @@
                                                 </GraphicsProgram>
                     </Method>
                 </RenderMethods>
-                <Clear>True</Clear>
+                <Clear>False</Clear>
                 <GraphicsPipelineStage>
                     <DefaultRenderHeight>512</DefaultRenderHeight>
                     <DefaultRenderWidth>512</DefaultRenderWidth>
@@ -2906,6 +2907,7 @@
                     <Method>
                         <Name>All directional shadows</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>True</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/ShadowMapDirectional/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -2940,6 +2942,7 @@
                     <Method>
                         <Name>Render Tagged Objects</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/Deferred_ModelAnimated/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -2977,6 +2980,7 @@
                     <Method>
                         <Name>Render Tagged Objects</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/Deferred_ModelAmbient/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3015,6 +3019,7 @@
                     <Method>
                         <Name>Render Tagged Objects</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/Deferred_ModelTransparentCutout/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3053,6 +3058,7 @@
                     <Method>
                         <Name>SSAOKernelRenderMethod</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/SSAOGeneration/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3094,6 +3100,7 @@
                     <Method>
                         <Name>Render quad</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/SSAOBlur/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3133,6 +3140,7 @@
                     <Method>
                         <Name>Render quad</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/Deferred_LightingCombine/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3182,6 +3190,7 @@
                     <Method>
                         <Name>Render Sky</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/SkyCube/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3214,6 +3223,7 @@
                     <Method>
                         <Name>Render Tagged Objects</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/ModelTransparent/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3253,6 +3263,7 @@
                     <Method>
                         <Name>Render GPU Particle Emitters</Name>
                         <Index>1</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/GPUParticles/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3262,6 +3273,7 @@
                     <Method>
                         <Name>Render Particle Emitters</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/Particles/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3294,6 +3306,7 @@
                     <Method>
                         <Name>Render Editor</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/ImGui/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3327,6 +3340,7 @@
                     <Method>
                         <Name>Render GUI Images</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/GUIImage/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3336,6 +3350,7 @@
                     <Method>
                         <Name>Render GUI Texts</Name>
                         <Index>1</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/GUIText/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>
@@ -3345,6 +3360,7 @@
                     <Method>
                         <Name>Render Debug Information</Name>
                         <Index>2</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/Lines/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>

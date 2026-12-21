@@ -29,6 +29,7 @@ public:
         bool shadowDirectionalUsed = false;
         bool shadowPointUsed = false;
     };
+    enum class ClearMode { FORCE, METHOD_CLEARS, COMBINE };//force: the stage clears all its attachments on activation. method clears: the render method clears the layers it draws
     struct OutputTextureInfo {
         std::string name;
         GraphicsInterface::FrameBufferAttachPoints attachPoint = GraphicsInterface::FrameBufferAttachPoints::NONE;
@@ -58,7 +59,10 @@ private:
     char tempHeightOption[256] = {0};   // These 3 are used for ImGui strings.
     char tempWidthOption[256] = {0};    //
     char tempTags[512] = {0};           //
-    bool clearBefore = false;
+    ClearMode clearMode = ClearMode::COMBINE;
+    bool clearModeMissing = false;//loaded from a file without one
+    std::string clearCapabilityMethodName;//the method methodCanClearOwnLayers was asked of, asking makes an instance
+    bool methodCanClearOwnLayers = false;
     bool blendEnabled = false;
     bool depthTestEnabled = true;
     bool depthWriteEnabled = true;
@@ -78,8 +82,12 @@ public:
     explicit PipelineStageExtension(const NodeType* nodeType, PipelineExtension* pipelineExtension);
     void drawDetailPane(Node *node) override;
 
-    bool isClearBefore() const {
-        return clearBefore;
+    ClearMode getClearMode() const {
+        return clearMode;
+    }
+
+    bool isClearModeMissing() const {
+        return clearModeMissing;
     }
 
     bool isBlendEnabled() const {

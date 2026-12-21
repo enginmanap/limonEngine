@@ -34,14 +34,13 @@ const RenderList* WorldRenderHolder::findRenderListForTags(const std::unordered_
 }
 
 PipelineRenderContext& WorldRenderHolder::fillRenderContext(const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder,
-                                                            const std::shared_ptr<GraphicsProgram> &program) {
+                                                            bool clearsOwnLayers, const std::shared_ptr<GraphicsProgram> &program,
+                                                            GraphicsPipelineStage* stage) {
     renderContext.clear();
-    renderContext.setMethodSettings(cameraName, tags, renderOrder, program);
-    if (tags.empty()) {
-        return renderContext;//no object tags, no list to find
-    }
+    renderContext.setMethodSettings(cameraName, tags, renderOrder, clearsOwnLayers, program, stage);
     uint64_t hashedCameraTag = HashUtil::hashString(cameraName);
     std::unordered_map<Camera*, std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher>*>& cullingResults = world.visibilityManager->getCullingResults();
+    //lights before the tag check: a method clearing its own layers clears an active light's even with nothing to draw
     if (cameraName == HardCodedTags::CAMERA_LIGHT_DIRECTIONAL || cameraName == HardCodedTags::CAMERA_LIGHT_POINT) {
         //walk the active lights, not the cameras: an inactive light's cameras are culled too, and the index is what the shaders know a light by
         const std::vector<Light*>& activeLights = world.activeLights;
@@ -52,11 +51,14 @@ PipelineRenderContext& WorldRenderHolder::fillRenderContext(const std::string &c
                     continue;
                 }
                 std::unordered_map<Camera*, std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher>*>::const_iterator cullingResult = cullingResults.find(lightCameras[lightLayer]);
-                const RenderList* renderList = cullingResult == cullingResults.end() ? nullptr : findRenderListForTags(*cullingResult->second, tags);
+                const RenderList* renderList = (tags.empty() || cullingResult == cullingResults.end()) ? nullptr : findRenderListForTags(*cullingResult->second, tags);
                 renderContext.addCamera(lightCameras[lightLayer], renderList, activeLights[lightIndex], (int32_t)lightIndex, lightLayer);
             }
         }
         return renderContext;
+    }
+    if (tags.empty()) {
+        return renderContext;//no object tags, no list to find
     }
     for (const std::pair<Camera *const, std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher>*> &visibilityEntry: cullingResults) {
         if (visibilityEntry.first->hasTag(hashedCameraTag)) { //This is a request for this camera
@@ -68,20 +70,13 @@ PipelineRenderContext& WorldRenderHolder::fillRenderContext(const std::string &c
 
 void WorldRenderHolder::drawLight(const PipelineRenderContext::CameraEntry &cameraEntry, const std::shared_ptr<GraphicsProgram> &renderProgram) const {
     PROFILE_RENDERING("WorldRenderSource::drawLight");
-    Camera* lightCamera = cameraEntry.camera;
-    if (lightCamera->isDirty()) {
-        RenderProfileScope lightScope(graphicsWrapper, *cameraEntry.light, cameraEntry.lightLayer);
-        //TODO: following check fixes the point lights, but it is a hack, meaning we need to handle this properly.
-         if (lightCamera->getType() == Camera::CameraTypes::ORTHOGRAPHIC) {
-        graphicsWrapper->clearDepthBuffer();
-        }
-        renderProgram->setUniform("renderLightIndex", cameraEntry.lightIndex);
-        renderProgram->setUniform("renderLightLayer", (int) cameraEntry.lightLayer);
-        if (cameraEntry.renderList != nullptr) {
-            cameraEntry.renderList->render(graphicsWrapper, renderProgram);
-        }
-        lightCamera->clearDirty();
+    RenderProfileScope lightScope(graphicsWrapper, *cameraEntry.light, cameraEntry.lightLayer);
+    renderProgram->setUniform("renderLightIndex", cameraEntry.lightIndex);
+    renderProgram->setUniform("renderLightLayer", (int) cameraEntry.lightLayer);
+    if (cameraEntry.renderList != nullptr) {
+        cameraEntry.renderList->render(graphicsWrapper, renderProgram);
     }
+    cameraEntry.camera->clearDirty();
 }
 
 void WorldRenderHolder::drawGUIImages(const std::shared_ptr<GraphicsProgram>& renderProgram) const {

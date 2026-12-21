@@ -36,7 +36,10 @@ public:
         void addRenderMethod(RenderMethods::RenderMethod method) {
             auto insertionIterator = renderMethods.begin();
             for (; insertionIterator != renderMethods.end(); ++insertionIterator) {
-                if(insertionIterator->getPriority() > method.getPriority()) {
+                if(method.isClearsOwnLayers() && !insertionIterator->isClearsOwnLayers()) {
+                    break;//clearing methods first, or they wipe what the combining ones drew
+                }
+                if(method.isClearsOwnLayers() == insertionIterator->isClearsOwnLayers() && insertionIterator->getPriority() > method.getPriority()) {
                     break;
                 }
             }

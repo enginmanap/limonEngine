@@ -35,7 +35,7 @@ void GraphicsPipeline::render() {
         for(auto& renderMethod:stageInfo.renderMethods) {
             RenderProfileScope methodScope(graphicsWrapper, renderMethod.getName(), renderMethod.getGlslProgram().get(),
                                            renderMethod.getCameraName(), renderMethod.getRenderTags());
-            PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod);
+            PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod, stageInfo.stage.get());
             renderMethod(context);
             context.clear();
         }
@@ -122,6 +122,10 @@ bool GraphicsPipeline::StageInfo::serialize(tinyxml2::XMLDocument &document, tin
             APISerializer::serializeParameterRequest(methodParameters[parameterIndex], document, parametersElement, parameterIndex);
         }
         methodElement->InsertEndChild(parametersElement);
+
+        tinyxml2::XMLElement *clearsOwnLayersElement = document.NewElement("ClearsOwnLayers");
+        clearsOwnLayersElement->SetText(renderMethods[i].isClearsOwnLayers() ? "True" : "False");
+        methodElement->InsertEndChild(clearsOwnLayersElement);
 
         methodList->InsertEndChild(methodElement);
     }
@@ -430,36 +434,36 @@ GraphicsPipeline::StageInfo::deserialize(tinyxml2::XMLElement *stageInfoElement,
             }
         }
 
+        //no default: a file saved before the flag would draw shadows that are never cleared
+        tinyxml2::XMLElement* clearsOwnLayersElement = methodElement->FirstChildElement("ClearsOwnLayers");
+        if(clearsOwnLayersElement == nullptr || clearsOwnLayersElement->GetText() == nullptr) {
+            return failStageInfoLoad(errors, "Render method '" + methodName + "' has no ClearsOwnLayers. The file is older than clear modes, set the clear mode of every node and save it again.");
+        }
+        bool clearsOwnLayers = false;
+        std::string clearsOwnLayersString = clearsOwnLayersElement->GetText();
+        if(clearsOwnLayersString == "True") {
+            clearsOwnLayers = true;
+        } else if(clearsOwnLayersString != "False") {
+            return failStageInfoLoad(errors, "Render method '" + methodName + "' has unknown ClearsOwnLayers value " + clearsOwnLayersString);
+        }
+
         bool isFound = true;
         const RenderOrder renderOrder = newStageInfo.stage->isBlendEnabled() ? RenderOrder::BACK_TO_FRONT : RenderOrder::FRONT_TO_BACK;
-        if(methodName == "All directional shadows") {
-            std::shared_ptr<Texture> depthMap = newStageInfo.stage->getOutput(GraphicsInterface::FrameBufferAttachPoints::DEPTH);
-            RenderMethods::RenderMethod method  = pipeline->getRenderMethods().getRenderMethodAllDirectionalLights(newStageInfo.stage, depthMap, graphicsProgram, assetManager->getGraphicsWrapper()->getOptions());
-            method.setRenderTags(hashedRenderTags);
-            method.setCameraName(StringUtils::join(newStageInfo.cameraTags, ","));
-            method.setRenderOrder(renderOrder);
-            method.setParameters(methodParameters);
-            newStageInfo.addRenderMethod(method);
-        } else if(methodName == "All point shadows") {
-            RenderMethods::RenderMethod method = pipeline->getRenderMethods().getRenderMethodAllPointLights(graphicsProgram);
-            method.setRenderTags(hashedRenderTags);
-            method.setCameraName(StringUtils::join(newStageInfo.cameraTags, ","));
-            method.setRenderOrder(renderOrder);
-            method.setParameters(methodParameters);
-            newStageInfo.addRenderMethod(method);
-        } else {
-            RenderMethods::RenderMethod method = pipeline->getRenderMethods().getRenderMethod(assetManager->getGraphicsWrapper(), methodName,
-                                                                                                     graphicsProgram,
-                                                                                                     isFound);
-            method.setRenderTags(hashedRenderTags);
-            method.setCameraName(StringUtils::join(newStageInfo.cameraTags, ","));
-            method.setRenderOrder(renderOrder);
-            method.setParameters(methodParameters);
-            newStageInfo.addRenderMethod(method);
-            if(!isFound) {
-                return failStageInfoLoad(errors, "Render method '" + methodName + "' not found. If this is a dynamic method, ensure the plugin DLL is loaded before the pipeline deserializes.");
-            }
+        RenderMethods::RenderMethod method = pipeline->getRenderMethods().getRenderMethod(assetManager->getGraphicsWrapper(), methodName,
+                                                                                                 graphicsProgram,
+                                                                                                 isFound);
+        if(!isFound) {
+            return failStageInfoLoad(errors, "Render method '" + methodName + "' not found. If this is a dynamic method, ensure the plugin DLL is loaded before the pipeline deserializes.");
         }
+        if(clearsOwnLayers && !method.isCanClearOwnLayers()) {
+            return failStageInfoLoad(errors, "Render method '" + methodName + "' is set to clear its own layers, but it can't.");
+        }
+        method.setRenderTags(hashedRenderTags);
+        method.setCameraName(StringUtils::join(newStageInfo.cameraTags, ","));
+        method.setRenderOrder(renderOrder);
+        method.setParameters(methodParameters);
+        method.setClearsOwnLayers(clearsOwnLayers);
+        newStageInfo.addRenderMethod(method);
 
         if(graphicsProgram != nullptr) {//debug render program is not loaded by the internal systems
             newStageInfo.programs.emplace_back(graphicsProgram);

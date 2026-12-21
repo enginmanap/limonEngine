@@ -129,6 +129,18 @@ public:
         return outputs;
     }
 
+    //attaches one layer of an output, -1 for all of it. The output stays the whole texture
+    void attachOutputLayer(GraphicsInterface::FrameBufferAttachPoints attachPoint, const std::shared_ptr<Texture>& texture, int32_t layer) {
+        if (this->frameBufferID == 0) {
+            return;//the screen has no textures to attach
+        }
+        graphicsWrapper->attachDrawTextureToFrameBuffer(this->frameBufferID, texture->getType(), texture->getTextureID(), attachPoint, layer, false);
+    }
+
+    void clearAttachment(GraphicsInterface::FrameBufferAttachPoints attachPoint) {
+        graphicsWrapper->clearFrameBufferAttachment(this->frameBufferID, attachPoint);
+    }
+
     const std::map<uint32_t, std::shared_ptr<Texture>>& getInputs() const {
         return inputs;
     }

@@ -183,6 +183,10 @@ void HeadlessGraphics::attachDrawTextureToFrameBuffer(uint32_t, TextureTypes, ui
     exitNotImplemented("attachDrawTextureToFrameBuffer");
 }
 
+void HeadlessGraphics::clearFrameBufferAttachment(uint32_t, FrameBufferAttachPoints) {
+    exitNotImplemented("clearFrameBufferAttachment");
+}
+
 void HeadlessGraphics::attachTexture(unsigned int, unsigned int) {
     exitNotImplemented("attachTexture");
 }

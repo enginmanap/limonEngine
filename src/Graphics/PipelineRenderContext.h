@@ -19,6 +19,7 @@ class GraphicsProgram;
 class Camera;
 class Light;
 class WorldRenderHolder;
+class GraphicsPipelineStage;
 
 //kept by WorldRenderSource and refilled for every render method call, so a frame doesn't allocate
 class PipelineRenderContext final : public RenderContext {
@@ -41,22 +42,31 @@ private:
     const std::string* cameraName = nullptr;//the render method's own, only valid during its call
     const std::vector<HashUtil::HashedString>* renderTags = nullptr;
     RenderOrder renderOrder = RenderOrder::FRONT_TO_BACK;
+    bool clearsOwnLayers = false;
     const std::shared_ptr<GraphicsProgram>* program = nullptr;//a pointer, a copy would touch the refcount for every method every frame
+    GraphicsPipelineStage* stage = nullptr;
+    mutable bool singleLayersAttached = false;//clear() puts the stage's whole outputs back, or the next method draws into one layer
+
+    int32_t getOwnLayer(const CameraEntry &cameraEntry, const Texture &output, uint32_t faceIndex) const;
+    uint32_t getOwnLayerCount(const CameraEntry &cameraEntry, const Texture &output) const;
+    void attachWholeOutputs() const;
 
 public:
     PipelineRenderContext(GraphicsInterface* graphicsWrapper, const WorldRenderHolder* worldRenderSource)
             : graphicsWrapper(graphicsWrapper), worldRenderSource(worldRenderSource) {}
 
     void setMethodSettings(const std::string &cameraName, const std::vector<HashUtil::HashedString> &renderTags, RenderOrder renderOrder,
-                           const std::shared_ptr<GraphicsProgram> &program) {
+                           bool clearsOwnLayers, const std::shared_ptr<GraphicsProgram> &program, GraphicsPipelineStage* stage) {
         this->cameraName = &cameraName;
         this->renderTags = &renderTags;
         this->renderOrder = renderOrder;
+        this->clearsOwnLayers = clearsOwnLayers;
         this->program = &program;
+        this->stage = stage;
     }
 
     void addCamera(Camera* camera, const RenderList* renderList, Light* light, int32_t lightIndex, uint32_t lightLayer);
-    void clear();//ends the walk a renderFrame left open
+    void clear();//ends the walk a renderFrame left open, puts back attachments it changed
 
     //engine side, built-in methods read these
     const std::string& getCameraName() const {
@@ -84,6 +94,13 @@ public:
         return renderOrder;
     }
 
+    bool shouldClearOwnLayers() const override {
+        return clearsOwnLayers;
+    }
+
+    void clearOwnLayers(uint32_t renderListIndex) const override;
+    void attachOwnLayers(uint32_t renderListIndex) const override;
+
     void drawSky() const override;
     void drawGUIImages() const override;
     void drawGUITexts() const override;
@@ -93,6 +110,7 @@ public:
     void drawFullScreenQuad() const override;
 
     void drawEditor() const;//engine only, it changes the world
+    void drawLight(uint32_t entryIndex) const;//engine only, sets renderLightIndex and renderLightLayer, draws the list and marks the camera clean
 };
 
 #endif //LIMONENGINE_PIPELINERENDERCONTEXT_H

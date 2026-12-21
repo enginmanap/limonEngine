@@ -886,6 +886,23 @@ bool PipelineExtension::canBeJoined(const std::set<const Node*>& existingNodes, 
         }
     }
 
+    //the force clear on activation would wipe the layers a method clearing its own layers means to keep
+    //a set never holds both, so the first one that isn't Combine speaks for the set
+    PipelineStageExtension::ClearMode existingClearMode = PipelineStageExtension::ClearMode::COMBINE;
+    for(auto existingNode:existingNodes) {
+        auto stageExtension = dynamic_cast<PipelineStageExtension*>(existingNode->getExtension());
+        if(stageExtension != nullptr && stageExtension->getClearMode() != PipelineStageExtension::ClearMode::COMBINE) {
+            existingClearMode = stageExtension->getClearMode();
+            break;
+        }
+    }
+    PipelineStageExtension::ClearMode currentClearMode = currentStageExtension->getClearMode();
+    if(existingClearMode != PipelineStageExtension::ClearMode::COMBINE && currentClearMode != PipelineStageExtension::ClearMode::COMBINE &&
+       existingClearMode != currentClearMode) {
+        std::cerr << "Failed to join because existing set "<< existingNodeName <<" and current node mix Force and Method clears" << std::endl;
+        return false;
+    }
+
     if(currentStageExtension->getCameraTags().size() != existingCameraTags.size()) {
         std::cerr << "Failed to join because existing camera tags "<< StringUtils::join(existingCameraTags,",") << " is not same as " << StringUtils::join(currentStageExtension->getCameraTags(),",") << std::endl;
         return false;
@@ -1097,7 +1114,7 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
         stageInfo = findSharedStage(node, nodeStages, groupsByDependency);
         if (stageInfo == nullptr) {
             stageInfo = std::make_shared<GraphicsPipeline::StageInfo>();
-            stageInfo->clear = stageExtension->isClearBefore();
+            stageInfo->clear = stageExtension->getClearMode() == PipelineStageExtension::ClearMode::FORCE;
             stageInfo->stage = std::make_shared<GraphicsPipelineStage>(graphicsWrapper,
                                                                        stageExtension->getDefaultRenderResolution()[0],
                                                                        stageExtension->getDefaultRenderResolution()[1],
@@ -1119,7 +1136,7 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
             builtStages[stageInfo] = nodeList;//only add the stage at the first time. Because this method works from back to front, the order in the vector will be correct.
         } else {
             builtStages[stageInfo].insert(node);
-            stageInfo->clear = stageInfo->clear || stageExtension->isClearBefore();
+            stageInfo->clear = stageInfo->clear || stageExtension->getClearMode() == PipelineStageExtension::ClearMode::FORCE;
             stageInfo->stage->setBlendEnabled(stageInfo->stage->isBlendEnabled() || stageExtension->isBlendEnabled());
             stageInfo->stage->setDepthTestEnabled(stageInfo->stage->isDepthTestEnabled() || stageExtension->isDepthTestEnabled());
             stageInfo->stage->setScissorEnabled(stageInfo->stage->isScissorEnabled() || stageExtension->isScissorTestEnabled());
@@ -1169,9 +1186,6 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
         }
 
         //now handle outputs
-        // Directional depth map requires layer settings therefore it is not set by us.
-        std::shared_ptr<Texture> depthMapDirectional = nullptr;
-
         for (const Connection *connection:node->getOutputConnections()) {
             auto programOutputsMap = stageProgram->getOutputMap();
             if (programOutputsMap.find(connection->getName()) != programOutputsMap.end()) {
@@ -1187,12 +1201,6 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
                 }
                 bool outputIsIgnored = stageExtension->getOutputTexture(connection)->getName() == PipelineExtension::IGNORED_TEXTURE_NAME;
                 if (!outputIsIgnored && !PipelineExtension::connectionTargetsScreen(connection)) {//for screen or ignored we don't need to attach anything
-                    if (stageExtension->getOutputTexture(connection)->getFormat() ==
-                        GraphicsInterface::FormatTypes::DEPTH &&
-                        stageExtension->getOutputTexture(connection)->getType() ==
-                        GraphicsInterface::TextureTypes::T2D_ARRAY) {
-                        depthMapDirectional = stageExtension->getOutputTexture(connection);
-                    }
                     // at this point, we have a problem. All programs have depth output mapped, because it is not possible at program level whether it should or not.
                     // but for some programs, it should not be, and it should be skipped.
                     if (frameBufferAttachmentPoint == GraphicsInterface::FrameBufferAttachPoints::DEPTH &&
@@ -1215,34 +1223,29 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
         }
         stageInfo->renderTags = stageExtension->getObjectTags();
         const RenderOrder renderOrder = stageInfo->stage->isBlendEnabled() ? RenderOrder::BACK_TO_FRONT : RenderOrder::FRONT_TO_BACK;
-        if(stageExtension->getMethodName() == "All directional shadows") {
-            RenderMethods::RenderMethod functionToCall = renderMethods.getRenderMethodAllDirectionalLights(stageInfo->stage, depthMapDirectional, stageProgram, options);
-            functionToCall.setRenderTags(renderTags);
-            functionToCall.setCameraName(StringUtils::join(stageExtension->getCameraTags(), ","));
-            functionToCall.setRenderOrder(renderOrder);
-            stageInfo->addRenderMethod(functionToCall);
-        } else if(stageExtension->getMethodName() == "All point shadows") {
-            RenderMethods::RenderMethod functionToCall = renderMethods.getRenderMethodAllPointLights(stageProgram);
-            functionToCall.setRenderTags(renderTags);
-            functionToCall.setCameraName(StringUtils::join(stageExtension->getCameraTags(), ","));
-            functionToCall.setRenderOrder(renderOrder);
-            stageInfo->addRenderMethod(functionToCall);
-        } else {
-            bool isFound = true;
-            RenderMethods::RenderMethod functionToCall = renderMethods.getRenderMethod(
-                    graphicsWrapper, stageExtension->getMethodName(), stageProgram, isFound);
-            if(isFound) {
-                functionToCall.setRenderTags(renderTags);
-                functionToCall.setCameraName(StringUtils::join(stageExtension->getCameraTags(), ","));
-                functionToCall.setRenderOrder(renderOrder);
-                functionToCall.setParameters(stageExtension->getMethodParameters());
-                stageInfo->addRenderMethod(functionToCall);
-            } else {
-                std::cerr << "Selected method name is invalid!" << std::endl;
-                addError("Selected method name in node " + node->getDisplayName()+ " is invalid!");
-                return false;
-            }
+        if(stageExtension->isClearModeMissing()) {
+            addError("Node " + node->getDisplayName() + " has no clear mode. Pick Force, Method clears or Combine.");
+            return false;
         }
+        const bool clearsOwnLayers = stageExtension->getClearMode() == PipelineStageExtension::ClearMode::METHOD_CLEARS;
+        bool isFound = true;
+        RenderMethods::RenderMethod functionToCall = renderMethods.getRenderMethod(
+                graphicsWrapper, stageExtension->getMethodName(), stageProgram, isFound);
+        if(!isFound) {
+            std::cerr << "Selected method name is invalid!" << std::endl;
+            addError("Selected method name in node " + node->getDisplayName()+ " is invalid!");
+            return false;
+        }
+        if(clearsOwnLayers && !functionToCall.isCanClearOwnLayers()) {
+            addError("Node " + node->getDisplayName() + " is set to Method clears, but " + stageExtension->getMethodName() + " can't clear its own layers.");
+            return false;
+        }
+        functionToCall.setRenderTags(renderTags);
+        functionToCall.setCameraName(StringUtils::join(stageExtension->getCameraTags(), ","));
+        functionToCall.setRenderOrder(renderOrder);
+        functionToCall.setParameters(stageExtension->getMethodParameters());
+        functionToCall.setClearsOwnLayers(clearsOwnLayers);
+        stageInfo->addRenderMethod(functionToCall);
         if(stageInfo->stage->isBlendEnabled()) {
             stageInfo->setHighestPriority(stageInfo->getHighestPriority() + 1);//if 2 stage with same priority is present, we want blending one later
         }

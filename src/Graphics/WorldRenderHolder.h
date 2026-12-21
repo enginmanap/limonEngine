@@ -34,7 +34,7 @@ public:
     WorldRenderHolder& operator=(const WorldRenderHolder&) = delete;
 
     PipelineRenderContext& fillRenderContext(const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder,
-                                             const std::shared_ptr<GraphicsProgram> &program);
+                                             bool clearsOwnLayers, const std::shared_ptr<GraphicsProgram> &program, GraphicsPipelineStage* stage);
 
     void drawLight(const PipelineRenderContext::CameraEntry &cameraEntry, const std::shared_ptr<GraphicsProgram> &renderProgram) const;
     void drawSky(const std::shared_ptr<GraphicsProgram> &renderProgram) const;

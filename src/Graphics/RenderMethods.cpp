@@ -9,6 +9,8 @@
 static const std::vector<std::pair<std::string, RenderMethodInterface::Registration>>& getBuiltInRegistrations() {
     static const std::vector<std::pair<std::string, RenderMethodInterface::Registration>> builtInRegistrations = {
             {BuiltInRenderMethods::TaggedObjects::NAME,       RenderMethodInterface::registration<BuiltInRenderMethods::TaggedObjects>()},
+            {BuiltInRenderMethods::DirectionalShadows::NAME,  RenderMethodInterface::registration<BuiltInRenderMethods::DirectionalShadows>()},
+            {BuiltInRenderMethods::PointShadows::NAME,        RenderMethodInterface::registration<BuiltInRenderMethods::PointShadows>()},
             {BuiltInRenderMethods::Quad::NAME,                RenderMethodInterface::registration<BuiltInRenderMethods::Quad>()},
             {BuiltInRenderMethods::ParticleEmitters::NAME,    RenderMethodInterface::registration<BuiltInRenderMethods::ParticleEmitters>()},
             {BuiltInRenderMethods::GPUParticleEmitters::NAME, RenderMethodInterface::registration<BuiltInRenderMethods::GPUParticleEmitters>()},

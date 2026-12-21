@@ -41,6 +41,10 @@ public:
     std::string getName() const override {
         return "WaterRenderMethod";
     }
+
+    bool canClearOwnLayers() const override {
+        return false;
+    }
 };
 
 #endif //LIMONENGINE_WATERRENDERMETHOD_H

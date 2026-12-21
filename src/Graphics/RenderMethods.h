@@ -32,6 +32,8 @@ public:
         std::shared_ptr<GraphicsProgram> glslProgram;
         std::vector<LimonTypes::GenericParameter> parameters;
         uint32_t priority{};
+        bool clearsOwnLayers = false;
+        bool canClearOwnLayers = false;
         bool isInitialized = false;
 
     public:
@@ -121,6 +123,22 @@ public:
             this->renderOrder = renderOrder;
         }
 
+        bool isClearsOwnLayers() const {
+            return clearsOwnLayers;
+        }
+
+        void setClearsOwnLayers(bool clearsOwnLayers) {
+            this->clearsOwnLayers = clearsOwnLayers;
+        }
+
+        bool isCanClearOwnLayers() const {
+            return canClearOwnLayers;
+        }
+
+        void setCanClearOwnLayers(bool canClearOwnLayers) {
+            this->canClearOwnLayers = canClearOwnLayers;
+        }
+
         void setRenderTags(const std::vector<HashUtil::HashedString> &renderTags) {
             this->renderTags.clear();
             for (const auto &item: renderTags) {
@@ -138,13 +156,14 @@ public:
     }
 
     //clear it after the call, a plugin may leave its walk open
-    PipelineRenderContext& fillRenderContextFor(const RenderMethod &renderMethod) const {
-        return worldRenderSource->fillRenderContext(renderMethod.getCameraName(), renderMethod.getRenderTags(), renderMethod.getRenderOrder(), renderMethod.getGlslProgram());
+    PipelineRenderContext& fillRenderContextFor(const RenderMethod &renderMethod, GraphicsPipelineStage* stage) const {
+        return worldRenderSource->fillRenderContext(renderMethod.getCameraName(), renderMethod.getRenderTags(), renderMethod.getRenderOrder(),
+                                                    renderMethod.isClearsOwnLayers(), renderMethod.getGlslProgram(), stage);
     }
 
-    //the ones not in the registry, the shadow methods are built by getRenderMethodAll*Lights because they need the stage
+    //the ones not in the registry
     static const std::vector<std::string>& getUnregisteredRenderMethodNames() {
-        static const std::vector<std::string> unregisteredNames = {"None", "All point shadows", "All directional shadows"};
+        static const std::vector<std::string> unregisteredNames = {"None"};
         return unregisteredNames;
     }
 
@@ -162,7 +181,7 @@ public:
             std::shared_ptr<RenderMethodInterface> methodInterface(RenderMethodInterface::createRenderMethodInterfaceInstance(methodName, graphicsInterface, limonAPI));
             if(methodInterface != nullptr) {
                 isFound = true;
-                return RenderMethod(methodName,
+                RenderMethod method(methodName,
                                     methodInterface->getPriority(),
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::vector<LimonTypes::GenericParameter> & params)
                                     {return methodInterface->initRender(program.get(), params);},
@@ -172,58 +191,12 @@ public:
                                     {return methodInterface->cleanupRender(program.get(), params);},
                                     glslProgram
                 );
+                method.setCanClearOwnLayers(methodInterface->canClearOwnLayers());
+                return method;
             }
         }
         return RenderMethod("NotFound", 0, nullptr, [](const std::shared_ptr<GraphicsProgram>& notUsed[[gnu::unused]], const PipelineRenderContext &context [[gnu::unused]]){}, nullptr, glslProgram);
     }
-
-    RenderMethod getRenderMethodAllDirectionalLights(std::shared_ptr<GraphicsPipelineStage> &stage, std::shared_ptr<Texture> &layeredDepthMap,
-                                                     const std::shared_ptr<GraphicsProgram> &glslProgram,
-                                                     OptionsUtil::Options *options) const {
-
-        OptionsUtil::Options::Option<long> optionNewSet = options->getOption<long>(HASH("shadow_cascadeCount"));
-        WorldRenderHolder* source = worldRenderSource;//RenderMethods is copied around, so not through this
-        return RenderMethod("All directional shadows",
-                            2,
-                            nullptr,
-                            [stage, layeredDepthMap, optionNewSet, source](const std::shared_ptr<GraphicsProgram> &renderProgram, const PipelineRenderContext &context) {
-                                long cascadeCount = optionNewSet.get();
-                                int32_t directionalLightIndex = -1;
-                                for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
-                                    const PipelineRenderContext::CameraEntry& cameraEntry = context.getCameraEntry(entryIndex);
-                                    if (directionalLightIndex == -1) {
-                                        directionalLightIndex = cameraEntry.lightIndex;
-                                    } else if (cameraEntry.lightIndex != directionalLightIndex) {//entries come light by light, the first light's cascades are done
-                                        std::cerr << "only one directional light is supported since CSM, this will not work correctly" << std::endl;
-                                        break;
-                                    }
-                                    if ((long)cameraEntry.lightLayer >= cascadeCount) {//the light made its cameras with the count it had then
-                                        continue;
-                                    }
-                                    stage->setOutput(GraphicsInterface::FrameBufferAttachPoints::DEPTH, layeredDepthMap, false, cameraEntry.lightLayer);
-                                    source->drawLight(cameraEntry, renderProgram);
-                                }
-
-                            },
-                            nullptr,
-                            glslProgram
-        );
-    }
-
-    RenderMethod getRenderMethodAllPointLights(const std::shared_ptr<GraphicsProgram>& glslProgram) const {
-        WorldRenderHolder* source = worldRenderSource;
-        return RenderMethod("All point shadows",
-                            1,
-                            nullptr,
-                            [source] (const std::shared_ptr<GraphicsProgram> &renderProgram, const PipelineRenderContext &context) {
-                                for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
-                                    source->drawLight(context.getCameraEntry(entryIndex), renderProgram);
-                                }
-                            },
-                            nullptr,
-                            glslProgram);
-    }
-
 
 };
 

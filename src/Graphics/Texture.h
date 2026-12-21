@@ -138,7 +138,7 @@ public:
         return std::vector<float>(textureInfo.borderColor, textureInfo.borderColor + (sizeof(textureInfo.borderColor)/sizeof(float)));
     }
 
-    GraphicsInterface::TextureTypes getType(){
+    GraphicsInterface::TextureTypes getType() const {
         return textureInfo.textureType;
     }
 

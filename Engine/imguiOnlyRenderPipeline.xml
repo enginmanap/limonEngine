@@ -8,6 +8,7 @@
                     <Method>
                         <Name>Render Editor</Name>
                         <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
                         <GraphicsProgram>
                             <VertexShader>./Engine/Shaders/ImGui/vertex.glsl</VertexShader>
                             <GeometryShader></GeometryShader>

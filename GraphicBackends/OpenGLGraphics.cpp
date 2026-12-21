@@ -1251,7 +1251,11 @@ void OpenGLGraphics::attachDrawTextureToFrameBuffer(uint32_t frameBufferID, Text
         }
             break;
         case TextureTypes::TCUBE_MAP_ARRAY: {
-            glFramebufferTexture(GL_FRAMEBUFFER, glAttachment, textureID, 0);
+            if(layer == -1 ) {
+                glFramebufferTexture(GL_FRAMEBUFFER, glAttachment, textureID, 0);
+            } else {
+                glFramebufferTextureLayer(GL_FRAMEBUFFER, glAttachment, textureID, 0, layer);//layer is cube * 6 + face
+            }
         }
             break;
     }
@@ -1269,6 +1273,27 @@ void OpenGLGraphics::attachDrawTextureToFrameBuffer(uint32_t frameBufferID, Text
         }
     }
     checkErrors("attachDrawTextureToFrameBuffer");
+}
+
+void OpenGLGraphics::clearFrameBufferAttachment(uint32_t frameBufferID, FrameBufferAttachPoints attachPoint) {
+    if(attachPoint == FrameBufferAttachPoints::NONE) {
+        return;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, frameBufferID);
+    const bool scissorWasEnabled = state->isScissorEnabled();
+    state->setScissorEnabled(false);
+    if(attachPoint == FrameBufferAttachPoints::DEPTH) {
+        const GLfloat depthClearValue = 1.0f;//glClearDepth is never changed
+        const bool depthWriteWasEnabled = state->isDepthWriteEnabled();
+        state->setDepthWriteEnabled(true);
+        glClearBufferfv(GL_DEPTH, 0, &depthClearValue);
+        state->setDepthWriteEnabled(depthWriteWasEnabled);
+    } else {
+        //color write mask is never changed. draw buffer n is COLORn, attachDrawTextureToFrameBuffer keeps them that way
+        glClearBufferfv(GL_COLOR, (GLint)attachPoint - (GLint)FrameBufferAttachPoints::COLOR0, state->getClearColor());
+    }
+    state->setScissorEnabled(scissorWasEnabled);
+    checkErrors("clearFrameBufferAttachment");
 
 }
 

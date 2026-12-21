@@ -160,7 +160,25 @@ void PipelineStageExtension::drawDetailPane(Node *node) {
         ImGui::Checkbox("sRGB Framebuffer Encode", &framebufferSRGBEnabled);
         ImGui::SameLine();
         ImGuiHelper::ShowHelpMarker("Linear colors written by this stage get encoded to sRGB by the framebuffer. Turn it off for stages that write colors already encoded, like the GUI.");
-        ImGui::Checkbox("Clear", &clearBefore);
+        if (clearCapabilityMethodName != currentMethodName) {
+            clearCapabilityMethodName = currentMethodName;
+            methodCanClearOwnLayers = false;
+            RenderMethodInterface *methodInterface = RenderMethodInterface::createRenderMethodInterfaceInstance(currentMethodName, this->pipelineExtension->getGraphicsWrapper(), this->pipelineExtension->getLimonAPI());
+            if (methodInterface != nullptr) {
+                methodCanClearOwnLayers = methodInterface->canClearOwnLayers();
+                delete methodInterface;
+            }
+        }
+        ImGui::Text("Clear");
+        if (ImGui::RadioButton("Force##ClearModeFromNodeExtension", !clearModeMissing && clearMode == ClearMode::FORCE)) { clearMode = ClearMode::FORCE; clearModeMissing = false; }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!methodCanClearOwnLayers);//kept shown when set, so the build error has something to point at
+        if (ImGui::RadioButton("Method clears##ClearModeFromNodeExtension", !clearModeMissing && clearMode == ClearMode::METHOD_CLEARS)) { clearMode = ClearMode::METHOD_CLEARS; clearModeMissing = false; }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Combine##ClearModeFromNodeExtension", !clearModeMissing && clearMode == ClearMode::COMBINE)) { clearMode = ClearMode::COMBINE; clearModeMissing = false; }
+        ImGui::SameLine();
+        ImGuiHelper::ShowHelpMarker("Force: every output is cleared when the stage starts.\nMethod clears: the render method clears the layers it draws, others are kept. Only for methods that support it.\nCombine: nothing is cleared, the stage draws on top.\nForce and Method clears nodes are never joined into one stage.");
 
         ImGui::InputInt2("Render Resolution##perPipelineStage", defaultRenderResolution);
         if(defaultRenderResolution[0] < 1) {
@@ -254,9 +272,15 @@ void PipelineStageExtension::serialize(tinyxml2::XMLDocument &document, tinyxml2
     }
     stageExtensionElement->InsertEndChild(cullModeElement);
 
-    tinyxml2::XMLElement *clearBeforeElement = document.NewElement("ClearBefore");
-    clearBeforeElement->SetText(clearBefore ? "True" : "False");
-    stageExtensionElement->InsertEndChild(clearBeforeElement);
+    if(!clearModeMissing) {//saving a guess would hide that nobody chose one
+        tinyxml2::XMLElement *clearModeElement = document.NewElement("ClearMode");
+        switch (this->clearMode) {
+            case ClearMode::FORCE:          clearModeElement->SetText("Force"); break;
+            case ClearMode::METHOD_CLEARS:  clearModeElement->SetText("MethodClears"); break;
+            case ClearMode::COMBINE:        clearModeElement->SetText("Combine"); break;
+        }
+        stageExtensionElement->InsertEndChild(clearModeElement);
+    }
 
     tinyxml2::XMLElement *blendEnabledElement = document.NewElement("BlendEnabled");
     blendEnabledElement->SetText(blendEnabled ? "True" : "False");
@@ -423,19 +447,25 @@ void PipelineStageExtension::deserialize(const std::string &nodeName, tinyxml2::
         }
     }
 
-    tinyxml2::XMLElement *clearBeforeElement = nodeExtensionElement->FirstChildElement("ClearBefore");
-    this->clearBefore = true;
-    if(clearBeforeElement == nullptr || clearBeforeElement->GetText() == nullptr) {
-        std::cerr << "Pipeline stage extension doesn't have ClearBefore flag. Defaulting to true" << std::endl;
-    } else {
-        std::string clearBeforeString = clearBeforeElement->GetText();
-        if(clearBeforeString == "True") {
-            clearBefore = true;
-        } else if(clearBeforeString == "False") {
-            clearBefore =false;
-        } else {
-            std::cerr << "Pipeline stage extension doesn't Clear ClearBefore value is unknown. Defaulting to true" << std::endl;
+    //loaded so the graph can still be opened and fixed, the builder refuses the node until a mode is picked
+    this->clearMode = ClearMode::COMBINE;
+    this->clearModeMissing = true;
+    tinyxml2::XMLElement *clearModeElement = nodeExtensionElement->FirstChildElement("ClearMode");
+    if(clearModeElement != nullptr && clearModeElement->GetText() != nullptr) {
+        std::string clearModeString = clearModeElement->GetText();
+        if(clearModeString == "Force") {
+            clearMode = ClearMode::FORCE;
+            clearModeMissing = false;
+        } else if(clearModeString == "MethodClears") {
+            clearMode = ClearMode::METHOD_CLEARS;
+            clearModeMissing = false;
+        } else if(clearModeString == "Combine") {
+            clearMode = ClearMode::COMBINE;
+            clearModeMissing = false;
         }
+    }
+    if(clearModeMissing) {
+        std::cerr << "Pipeline stage node " << nodeName << " has no known ClearMode, set it before building the pipeline" << std::endl;
     }
     
     tinyxml2::XMLElement *blendEnabledElement = nodeExtensionElement->FirstChildElement("BlendEnabled");

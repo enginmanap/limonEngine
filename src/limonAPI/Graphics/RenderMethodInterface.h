@@ -112,6 +112,9 @@ public:
     // Used for render ordering within a stage, lower value runs earlier. Override to interleave with other methods in the same stage.
     virtual uint32_t getPriority() const { return 999; }
 
+    //true only if renderFrame calls RenderContext::clearOwnLayers, a node set to Method clears is refused otherwise
+    virtual bool canClearOwnLayers() const = 0;
+
     virtual bool initRender(GraphicsProgram *program[[gnu::unused]],
                             std::vector<LimonTypes::GenericParameter> parameters[[gnu::unused]]) { return true;};
 
@@ -160,6 +163,10 @@ class RenderMethodRegister : RenderMethodInterface {
 
     std::string getName() const override {
         return "This object is not meant to be used";
+    }
+
+    bool canClearOwnLayers() const override {
+        return false;
     }
 
 

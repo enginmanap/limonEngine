@@ -5,8 +5,10 @@
 #ifndef LIMONENGINE_BUILTINRENDERMETHODS_HPP
 #define LIMONENGINE_BUILTINRENDERMETHODS_HPP
 
+#include <iostream>
 #include <limonAPI/Graphics/RenderMethodInterface.h>
 #include "PipelineRenderContext.h"
+#include "../Camera/Camera.h"
 
 //registered in RenderMethods.cpp, register nothing here: every file including this would register them again
 namespace BuiltInRenderMethods {
@@ -18,6 +20,7 @@ public:
     BuiltInRenderMethod(GraphicsInterface* graphicsInterface, LimonAPI* limonAPI) : RenderMethodInterface(graphicsInterface, limonAPI) {}
 
     std::vector<LimonTypes::GenericParameter> getParameters() const override { return {}; }
+    bool canClearOwnLayers() const override { return false; }
 
     void renderFrame(GraphicsProgram* program, const RenderContext &context) final {
         static_cast<Method*>(this)->render(program, static_cast<const PipelineRenderContext&>(context));//the engine passes nothing else
@@ -46,6 +49,60 @@ public:
                     group.draw(program);
                 }
             }
+        }
+    }
+};
+
+class DirectionalShadows final : public BuiltInRenderMethod<DirectionalShadows> {
+    OptionsUtil::Options::Option<long> cascadeCountOption;
+public:
+    static constexpr const char* NAME = "All directional shadows";
+    DirectionalShadows(GraphicsInterface* graphicsInterface, LimonAPI* limonAPI) : BuiltInRenderMethod(graphicsInterface, limonAPI),
+            cascadeCountOption(graphicsInterface->getOptions()->getOption<long>(HASH("shadow_cascadeCount"))) {}
+    std::string getName() const override { return NAME; }
+    uint32_t getPriority() const override { return 2; }
+    bool canClearOwnLayers() const override { return true; }
+
+    void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
+        long cascadeCount = cascadeCountOption.get();
+        int32_t directionalLightIndex = -1;
+        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
+            const PipelineRenderContext::CameraEntry& cameraEntry = context.getCameraEntry(entryIndex);
+            if (directionalLightIndex == -1) {
+                directionalLightIndex = cameraEntry.lightIndex;
+            } else if (cameraEntry.lightIndex != directionalLightIndex) {//entries come light by light, the first light's cascades are done
+                std::cerr << "only one directional light is supported since CSM, this will not work correctly" << std::endl;
+                break;
+            }
+            if ((long)cameraEntry.lightLayer >= cascadeCount) {//the light made its cameras with the count it had then
+                continue;
+            }
+            if (!cameraEntry.camera->isDirty()) {//a cascade skipped by the stagger keeps its layer
+                continue;
+            }
+            context.clearOwnLayers(entryIndex);
+            context.attachOwnLayers(entryIndex);
+            context.drawLight(entryIndex);
+        }
+    }
+};
+
+class PointShadows final : public BuiltInRenderMethod<PointShadows> {
+public:
+    static constexpr const char* NAME = "All point shadows";
+    using BuiltInRenderMethod::BuiltInRenderMethod;
+    std::string getName() const override { return NAME; }
+    uint32_t getPriority() const override { return 1; }
+    bool canClearOwnLayers() const override { return true; }
+
+    void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
+        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
+            if (!context.getCameraEntry(entryIndex).camera->isDirty()) {
+                continue;
+            }
+            context.clearOwnLayers(entryIndex);
+            context.attachOwnLayers(entryIndex);
+            context.drawLight(entryIndex);
         }
     }
 };
