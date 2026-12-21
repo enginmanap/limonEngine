@@ -157,85 +157,34 @@ public:
     }
 };
 
-class ParticleEmitters final : public BuiltInRenderMethod<ParticleEmitters> {
-public:
-    static constexpr const char* NAME = "Render Particle Emitters";
-    using BuiltInRenderMethod::BuiltInRenderMethod;
-    std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 13; }
-    bool wouldRender(const PipelineRenderContext &context) const { return context.hasParticleEmitters(); }
-    void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        context.drawParticleEmitters();
-    }
+struct WorldContentMethodInfo {
+    WorldContent content;
+    const char* name;//saved in pipeline files, never rename
+    uint32_t priority;
 };
 
-class GPUParticleEmitters final : public BuiltInRenderMethod<GPUParticleEmitters> {
-public:
-    static constexpr const char* NAME = "Render GPU Particle Emitters";
-    using BuiltInRenderMethod::BuiltInRenderMethod;
-    std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 14; }
-    bool wouldRender(const PipelineRenderContext &context) const { return context.hasGPUParticleEmitters(); }
-    void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        context.drawGPUParticleEmitters();
-    }
+//one row per WorldContent, in its order
+constexpr WorldContentMethodInfo WORLD_CONTENT_METHODS[] = {
+        {WorldContent::SKY,                   "Render Sky",                   20},
+        {WorldContent::PARTICLE_EMITTERS,     "Render Particle Emitters",     13},
+        {WorldContent::GPU_PARTICLE_EMITTERS, "Render GPU Particle Emitters", 14},
+        {WorldContent::GUI_IMAGES,            "Render GUI Images",            21},
+        {WorldContent::GUI_TEXTS,             "Render GUI Texts",             22},
+        {WorldContent::DEBUG_INFORMATION,     "Render Debug Information",     24},
+        {WorldContent::EDITOR,                "Render Editor",                90},
 };
 
-class Sky final : public BuiltInRenderMethod<Sky> {
+template<WorldContent CONTENT>
+class WorldContentMethod final : public BuiltInRenderMethod<WorldContentMethod<CONTENT>> {
+    static_assert(WORLD_CONTENT_METHODS[static_cast<size_t>(CONTENT)].content == CONTENT, "WORLD_CONTENT_METHODS rows must follow the WorldContent order");
 public:
-    static constexpr const char* NAME = "Render Sky";
-    using BuiltInRenderMethod::BuiltInRenderMethod;
+    static constexpr const char* NAME = WORLD_CONTENT_METHODS[static_cast<size_t>(CONTENT)].name;
+    using BuiltInRenderMethod<WorldContentMethod<CONTENT>>::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 20; }
-    bool wouldRender(const PipelineRenderContext &context) const { return context.hasSky(); }
+    uint32_t getPriority() const override { return WORLD_CONTENT_METHODS[static_cast<size_t>(CONTENT)].priority; }
+    bool wouldRender(const PipelineRenderContext &context) const { return context.hasWorldContent(CONTENT); }
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        context.drawSky();
-    }
-};
-
-class GUIImages final : public BuiltInRenderMethod<GUIImages> {
-public:
-    static constexpr const char* NAME = "Render GUI Images";
-    using BuiltInRenderMethod::BuiltInRenderMethod;
-    std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 21; }
-    void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        context.drawGUIImages();
-    }
-};
-
-class GUITexts final : public BuiltInRenderMethod<GUITexts> {
-public:
-    static constexpr const char* NAME = "Render GUI Texts";
-    using BuiltInRenderMethod::BuiltInRenderMethod;
-    std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 22; }
-    void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        context.drawGUITexts();
-    }
-};
-
-class DebugInformation final : public BuiltInRenderMethod<DebugInformation> {
-public:
-    static constexpr const char* NAME = "Render Debug Information";
-    using BuiltInRenderMethod::BuiltInRenderMethod;
-    std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 24; }
-    bool wouldRender(const PipelineRenderContext &context) const { return context.hasDebugInformation(); }
-    void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        context.drawDebugInformation();
-    }
-};
-
-class Editor final : public BuiltInRenderMethod<Editor> {
-public:
-    static constexpr const char* NAME = "Render Editor";
-    using BuiltInRenderMethod::BuiltInRenderMethod;
-    std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 90; }
-    bool wouldRender(const PipelineRenderContext &context) const { return context.hasEditorWork(); }
-    void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        context.drawEditor();
+        context.drawWorldContent(CONTENT);
     }
 };
 

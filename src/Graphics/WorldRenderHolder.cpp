@@ -80,121 +80,122 @@ void WorldRenderHolder::drawLight(const PipelineRenderContext::CameraEntry &came
     cameraEntry.camera->clearDirty();
 }
 
-void WorldRenderHolder::drawGUIImages(const std::shared_ptr<GraphicsProgram>& renderProgram) const {
-    PROFILE_RENDERING("WorldRenderSource::drawGUIImages");
-    // We are assuming depth 0 - 0,019 would be close enough for GUI layers occupy the reserved depth zone [0, 0.019]; level 0 is furthest back.
-    // 0 is the furthest back
-    // This would work for perspective camera anyways, but for ortho,
-    // you need to limit it to -20 (which means ortho can use roughly 98% of the depth
-    for (auto it = world.guiLayers.begin(); it != world.guiLayers.end(); ++it) {
-        float layerDepth = 0.019f * (1.0f - static_cast<float>((*it)->getLevel()) / 512.0f);
-        renderProgram->setUniform("layerDepth", layerDepth);
-        (*it)->renderImageWithProgram(renderProgram);
-    }
-    renderProgram->setUniform("layerDepth", 0.019f / 256.0f);
-    world.apiGUILayer->renderImageWithProgram(renderProgram);
-    renderProgram->setUniform("layerDepth", 0.019f / 512.0f);
-    world.cursor->renderWithProgram(renderProgram, 0);
-}
-
-void WorldRenderHolder::drawGUITexts(const std::shared_ptr<GraphicsProgram>& renderProgram) const {
-    PROFILE_RENDERING("WorldRenderSource::drawGUITexts");
-    for (auto it = world.guiLayers.begin(); it != world.guiLayers.end(); ++it) {
-        float layerDepth = 0.019f * (1.0f - static_cast<float>((*it)->getLevel()) / 512.0f);
-        renderProgram->setUniform("layerDepth", layerDepth);
-        (*it)->renderTextWithProgram(renderProgram);
-    }
-    renderProgram->setUniform("layerDepth", 0.019f / 256.0f);
-    world.apiGUILayer->renderTextWithProgram(renderProgram);
-
-    bool renderInformations = world.renderInformationsOption.getOrDefault(false);
-    renderProgram->setUniform("layerDepth", 0.019f / 512.0f);
-    if (renderInformations) {
-        char renderCountsText[32];
-        snprintf(renderCountsText, sizeof(renderCountsText), "%4d fps, %8u tris",
-                 (int)world.frameTimeTracker->getFramesPerSecond(), graphicsWrapper->getFrameStats().triangleCount);
-        world.renderCounts->updateText(renderCountsText);
-        world.renderCounts->renderWithProgram(renderProgram, 0);
-        world.debugOutputGUI->renderWithProgram(renderProgram, 0);
-    }
-}
-
-void WorldRenderHolder::drawParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram) const {
-    PROFILE_RENDERING("WorldRenderSource::drawParticleEmitters");
-    for (const std::pair<const uint32_t, std::shared_ptr<Emitter>>& emitter: world.emitters) {
-        emitter.second->renderWithProgram(renderProgram, 0);
-    }
-}
-
-void WorldRenderHolder::drawGPUParticleEmitters(const std::shared_ptr<GraphicsProgram>& renderProgram) const {
-    PROFILE_RENDERING("WorldRenderSource::drawGPUParticleEmitters");
-    for (const std::pair<const uint32_t, std::shared_ptr<GPUParticleEmitter>>& gpuParticleEmitter: world.gpuParticleEmitters) {
-        gpuParticleEmitter.second->renderWithProgram(renderProgram, 0);
-    }
-}
-
-void WorldRenderHolder::drawDebugInformation(const std::shared_ptr<GraphicsProgram>& renderProgram [[gnu::unused]]) const {
-    PROFILE_RENDERING("WorldRenderSource::drawDebugInformation");
-    world.dynamicsWorld->debugDrawWorld();
-    for (const auto &drawLinePair: world.options->getLogger()->getDrawLines()) {
-        if(!drawLinePair.second.empty()) {
-            for (const auto &line: drawLinePair.second) {
-                world.debugDrawer->drawLine(GLMConverter::GLMToBlt(line.from), GLMConverter::GLMToBlt(line.to), GLMConverter::GLMToBlt(line.fromColor), GLMConverter::GLMToBlt(line.toColor));
+void WorldRenderHolder::drawWorldContent(WorldContent content, const std::shared_ptr<GraphicsProgram>& renderProgram) const {
+    switch (content) {
+        case WorldContent::SKY: {
+            PROFILE_RENDERING("WorldRenderSource::drawSky");
+            if (world.sky != nullptr) {
+                world.sky->renderWithProgram(renderProgram, 0);
             }
+            return;
         }
-    }
-    if (world.dynamicsWorld->getDebugDrawer()->getDebugMode() != btIDebugDraw::DBG_NoDebug) {
-        world.debugDrawer->drawLine(btVector3(0, 0, 0), btVector3(0, 250, 0), btVector3(1, 1, 1));
-        //draw the ai-grid
-        if (world.grid != nullptr) {
-            world.grid->debugDraw(world.debugDrawer, world.currentPlayer->getPosition(), static_cast<int>(world.aiGridDrawRadiusOption.getOrDefault(50)));
+        case WorldContent::PARTICLE_EMITTERS: {
+            PROFILE_RENDERING("WorldRenderSource::drawParticleEmitters");
+            for (const std::pair<const uint32_t, std::shared_ptr<Emitter>>& emitter: world.emitters) {
+                emitter.second->renderWithProgram(renderProgram, 0);
+            }
+            return;
         }
-    }
-    world.debugDrawer->flushDraws();
-}
-
-bool WorldRenderHolder::hasSky() const {
-    return world.sky != nullptr;
-}
-
-bool WorldRenderHolder::hasParticleEmitters() const {
-    return !world.emitters.empty();
-}
-
-bool WorldRenderHolder::hasGPUParticleEmitters() const {
-    return !world.gpuParticleEmitters.empty();
-}
-
-bool WorldRenderHolder::hasDebugInformation() const {
-    if (world.dynamicsWorld->getDebugDrawer()->getDebugMode() != btIDebugDraw::DBG_NoDebug) {
-        return true;
-    }
-    if (world.debugDrawer->hasPendingLines()) {//GUI debug and trigger boxes add lines outside drawDebugInformation, skipping would leave them unflushed
-        return true;
-    }
-    for (const std::pair<const uint32_t, std::vector<Line>> &drawLinePair: world.options->getLogger()->getDrawLines()) {
-        if (!drawLinePair.second.empty()) {
-            return true;
+        case WorldContent::GPU_PARTICLE_EMITTERS: {
+            PROFILE_RENDERING("WorldRenderSource::drawGPUParticleEmitters");
+            for (const std::pair<const uint32_t, std::shared_ptr<GPUParticleEmitter>>& gpuParticleEmitter: world.gpuParticleEmitters) {
+                gpuParticleEmitter.second->renderWithProgram(renderProgram, 0);
+            }
+            return;
         }
+        case WorldContent::GUI_IMAGES: {
+            PROFILE_RENDERING("WorldRenderSource::drawGUIImages");
+            // We are assuming depth 0 - 0,019 would be close enough for GUI layers occupy the reserved depth zone [0, 0.019]; level 0 is furthest back.
+            // 0 is the furthest back
+            // This would work for perspective camera anyways, but for ortho,
+            // you need to limit it to -20 (which means ortho can use roughly 98% of the depth
+            for (auto it = world.guiLayers.begin(); it != world.guiLayers.end(); ++it) {
+                float layerDepth = 0.019f * (1.0f - static_cast<float>((*it)->getLevel()) / 512.0f);
+                renderProgram->setUniform("layerDepth", layerDepth);
+                (*it)->renderImageWithProgram(renderProgram);
+            }
+            renderProgram->setUniform("layerDepth", 0.019f / 256.0f);
+            world.apiGUILayer->renderImageWithProgram(renderProgram);
+            renderProgram->setUniform("layerDepth", 0.019f / 512.0f);
+            world.cursor->renderWithProgram(renderProgram, 0);
+            return;
+        }
+        case WorldContent::GUI_TEXTS: {
+            PROFILE_RENDERING("WorldRenderSource::drawGUITexts");
+            for (auto it = world.guiLayers.begin(); it != world.guiLayers.end(); ++it) {
+                float layerDepth = 0.019f * (1.0f - static_cast<float>((*it)->getLevel()) / 512.0f);
+                renderProgram->setUniform("layerDepth", layerDepth);
+                (*it)->renderTextWithProgram(renderProgram);
+            }
+            renderProgram->setUniform("layerDepth", 0.019f / 256.0f);
+            world.apiGUILayer->renderTextWithProgram(renderProgram);
+
+            bool renderInformations = world.renderInformationsOption.getOrDefault(false);
+            renderProgram->setUniform("layerDepth", 0.019f / 512.0f);
+            if (renderInformations) {
+                char renderCountsText[32];
+                snprintf(renderCountsText, sizeof(renderCountsText), "%4d fps, %8u tris",
+                         (int)world.frameTimeTracker->getFramesPerSecond(), graphicsWrapper->getFrameStats().triangleCount);
+                world.renderCounts->updateText(renderCountsText);
+                world.renderCounts->renderWithProgram(renderProgram, 0);
+                world.debugOutputGUI->renderWithProgram(renderProgram, 0);
+            }
+            return;
+        }
+        case WorldContent::DEBUG_INFORMATION: {
+            PROFILE_RENDERING("WorldRenderSource::drawDebugInformation");
+            world.dynamicsWorld->debugDrawWorld();
+            for (const auto &drawLinePair: world.options->getLogger()->getDrawLines()) {
+                if(!drawLinePair.second.empty()) {
+                    for (const auto &line: drawLinePair.second) {
+                        world.debugDrawer->drawLine(GLMConverter::GLMToBlt(line.from), GLMConverter::GLMToBlt(line.to), GLMConverter::GLMToBlt(line.fromColor), GLMConverter::GLMToBlt(line.toColor));
+                    }
+                }
+            }
+            if (world.dynamicsWorld->getDebugDrawer()->getDebugMode() != btIDebugDraw::DBG_NoDebug) {
+                world.debugDrawer->drawLine(btVector3(0, 0, 0), btVector3(0, 250, 0), btVector3(1, 1, 1));
+                //draw the ai-grid
+                if (world.grid != nullptr) {
+                    world.grid->debugDraw(world.debugDrawer, world.currentPlayer->getPosition(), static_cast<int>(world.aiGridDrawRadiusOption.getOrDefault(50)));
+                }
+            }
+            world.debugDrawer->flushDraws();
+            return;
+        }
+        case WorldContent::EDITOR:
+            world.ImGuiFrameSetup(renderProgram);
+            return;
     }
+    std::cerr << "World content " << static_cast<int>(content) << " is unknown, a plugin built against a newer engine? Nothing drawn." << std::endl;
+}
+
+bool WorldRenderHolder::hasWorldContent(WorldContent content) const {
+    switch (content) {
+        case WorldContent::SKY:                     return world.sky != nullptr;
+        case WorldContent::PARTICLE_EMITTERS:       return !world.emitters.empty();
+        case WorldContent::GPU_PARTICLE_EMITTERS:   return !world.gpuParticleEmitters.empty();
+        case WorldContent::GUI_IMAGES:              return true;//the cursor
+        case WorldContent::GUI_TEXTS:               return true;
+        case WorldContent::DEBUG_INFORMATION: {
+            if (world.dynamicsWorld->getDebugDrawer()->getDebugMode() != btIDebugDraw::DBG_NoDebug) {
+                return true;
+            }
+            if (world.debugDrawer->hasPendingLines()) {//GUI debug and trigger boxes add lines outside the debug draw, skipping would leave them unflushed
+                return true;
+            }
+            for (const std::pair<const uint32_t, std::vector<Line>> &drawLinePair: world.options->getLogger()->getDrawLines()) {
+                if (!drawLinePair.second.empty()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        case WorldContent::EDITOR:                  return world.editor->hasRenderWork();
+    }
+    std::cerr << "World content " << static_cast<int>(content) << " is unknown, a plugin built against a newer engine? Treated as empty." << std::endl;
     return false;
-}
-
-bool WorldRenderHolder::hasEditorWork() const {
-    return world.editor->hasRenderWork();
-}
-
-void WorldRenderHolder::drawSky(const std::shared_ptr<GraphicsProgram>& renderProgram) const {
-    PROFILE_RENDERING("WorldRenderSource::drawSky");
-    if (world.sky != nullptr) {
-        world.sky->renderWithProgram(renderProgram, 0);
-    }
 }
 
 void WorldRenderHolder::drawFullScreenQuad(const std::shared_ptr<GraphicsProgram>& renderProgram) const {
     world.quadRender->render(renderProgram);
-}
-
-void WorldRenderHolder::drawEditor(const std::shared_ptr<GraphicsProgram>& renderProgram) const {
-    world.ImGuiFrameSetup(renderProgram);
 }

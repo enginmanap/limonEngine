@@ -130,56 +130,16 @@ uint32_t PipelineRenderContext::getLightLayer(uint32_t renderListIndex) const {
     return cameraEntries[renderListIndex].lightLayer;
 }
 
-bool PipelineRenderContext::hasSky() const {
-    return worldRenderSource->hasSky();
+bool PipelineRenderContext::hasWorldContent(WorldContent content) const {
+    return worldRenderSource->hasWorldContent(content);
 }
 
-bool PipelineRenderContext::hasParticleEmitters() const {
-    return worldRenderSource->hasParticleEmitters();
-}
-
-bool PipelineRenderContext::hasGPUParticleEmitters() const {
-    return worldRenderSource->hasGPUParticleEmitters();
-}
-
-bool PipelineRenderContext::hasDebugInformation() const {
-    return worldRenderSource->hasDebugInformation();
-}
-
-bool PipelineRenderContext::hasEditorWork() const {
-    return worldRenderSource->hasEditorWork();
-}
-
-void PipelineRenderContext::drawSky() const {
-    worldRenderSource->drawSky(*program);
-}
-
-void PipelineRenderContext::drawGUIImages() const {
-    worldRenderSource->drawGUIImages(*program);
-}
-
-void PipelineRenderContext::drawGUITexts() const {
-    worldRenderSource->drawGUITexts(*program);
-}
-
-void PipelineRenderContext::drawParticleEmitters() const {
-    worldRenderSource->drawParticleEmitters(*program);
-}
-
-void PipelineRenderContext::drawGPUParticleEmitters() const {
-    worldRenderSource->drawGPUParticleEmitters(*program);
-}
-
-void PipelineRenderContext::drawDebugInformation() const {
-    worldRenderSource->drawDebugInformation(*program);
+void PipelineRenderContext::drawWorldContent(WorldContent content) const {
+    worldRenderSource->drawWorldContent(content, *program);
 }
 
 void PipelineRenderContext::drawFullScreenQuad() const {
     worldRenderSource->drawFullScreenQuad(*program);
-}
-
-void PipelineRenderContext::drawEditor() const {
-    worldRenderSource->drawEditor(*program);
 }
 
 void PipelineRenderContext::drawLight(uint32_t entryIndex) const {

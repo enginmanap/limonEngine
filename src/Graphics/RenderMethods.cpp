@@ -12,13 +12,13 @@ static const std::vector<std::pair<std::string, RenderMethodInterface::Registrat
             {BuiltInRenderMethods::DirectionalShadows::NAME,  RenderMethodInterface::registration<BuiltInRenderMethods::DirectionalShadows>()},
             {BuiltInRenderMethods::PointShadows::NAME,        RenderMethodInterface::registration<BuiltInRenderMethods::PointShadows>()},
             {BuiltInRenderMethods::Quad::NAME,                RenderMethodInterface::registration<BuiltInRenderMethods::Quad>()},
-            {BuiltInRenderMethods::ParticleEmitters::NAME,    RenderMethodInterface::registration<BuiltInRenderMethods::ParticleEmitters>()},
-            {BuiltInRenderMethods::GPUParticleEmitters::NAME, RenderMethodInterface::registration<BuiltInRenderMethods::GPUParticleEmitters>()},
-            {BuiltInRenderMethods::Sky::NAME,                 RenderMethodInterface::registration<BuiltInRenderMethods::Sky>()},
-            {BuiltInRenderMethods::GUIImages::NAME,           RenderMethodInterface::registration<BuiltInRenderMethods::GUIImages>()},
-            {BuiltInRenderMethods::GUITexts::NAME,            RenderMethodInterface::registration<BuiltInRenderMethods::GUITexts>()},
-            {BuiltInRenderMethods::DebugInformation::NAME,    RenderMethodInterface::registration<BuiltInRenderMethods::DebugInformation>()},
-            {BuiltInRenderMethods::Editor::NAME,              RenderMethodInterface::registration<BuiltInRenderMethods::Editor>()},
+            {BuiltInRenderMethods::WorldContentMethod<WorldContent::SKY>::NAME,                   RenderMethodInterface::registration<BuiltInRenderMethods::WorldContentMethod<WorldContent::SKY>>()},
+            {BuiltInRenderMethods::WorldContentMethod<WorldContent::PARTICLE_EMITTERS>::NAME,     RenderMethodInterface::registration<BuiltInRenderMethods::WorldContentMethod<WorldContent::PARTICLE_EMITTERS>>()},
+            {BuiltInRenderMethods::WorldContentMethod<WorldContent::GPU_PARTICLE_EMITTERS>::NAME, RenderMethodInterface::registration<BuiltInRenderMethods::WorldContentMethod<WorldContent::GPU_PARTICLE_EMITTERS>>()},
+            {BuiltInRenderMethods::WorldContentMethod<WorldContent::GUI_IMAGES>::NAME,            RenderMethodInterface::registration<BuiltInRenderMethods::WorldContentMethod<WorldContent::GUI_IMAGES>>()},
+            {BuiltInRenderMethods::WorldContentMethod<WorldContent::GUI_TEXTS>::NAME,             RenderMethodInterface::registration<BuiltInRenderMethods::WorldContentMethod<WorldContent::GUI_TEXTS>>()},
+            {BuiltInRenderMethods::WorldContentMethod<WorldContent::DEBUG_INFORMATION>::NAME,     RenderMethodInterface::registration<BuiltInRenderMethods::WorldContentMethod<WorldContent::DEBUG_INFORMATION>>()},
+            {BuiltInRenderMethods::WorldContentMethod<WorldContent::EDITOR>::NAME,                RenderMethodInterface::registration<BuiltInRenderMethods::WorldContentMethod<WorldContent::EDITOR>>()},
     };
     return builtInRegistrations;
 }

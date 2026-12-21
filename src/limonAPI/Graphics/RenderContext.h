@@ -8,6 +8,9 @@
 #include <cstdint>
 #include "RenderListInterface.h"
 
+//what the world draws itself. Only append, a plugin built against an older header keeps its numbers
+enum class WorldContent { SKY, PARTICLE_EMITTERS, GPU_PARTICLE_EMITTERS, GUI_IMAGES, GUI_TEXTS, DEBUG_INFORMATION, EDITOR };
+
 //only valid during the renderFrame it is passed to
 class RenderContext {
 public:
@@ -23,16 +26,8 @@ public:
     virtual void clearOwnLayers(uint32_t renderListIndex) const = 0;
     virtual void attachOwnLayers(uint32_t renderListIndex) const = 0;
 
-    //world content, drawn with the render method's own program
-    virtual bool hasSky() const = 0;
-    virtual bool hasParticleEmitters() const = 0;
-    virtual bool hasGPUParticleEmitters() const = 0;
-    virtual void drawSky() const = 0;
-    virtual void drawGUIImages() const = 0;
-    virtual void drawGUITexts() const = 0;
-    virtual void drawParticleEmitters() const = 0;
-    virtual void drawGPUParticleEmitters() const = 0;
-    virtual void drawDebugInformation() const = 0;
+    virtual bool hasWorldContent(WorldContent content) const = 0;
+    virtual void drawWorldContent(WorldContent content) const = 0;//with the render method's own program
     virtual void drawFullScreenQuad() const = 0;
 
 protected:
