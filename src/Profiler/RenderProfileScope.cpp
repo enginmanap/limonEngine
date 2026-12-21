@@ -27,6 +27,10 @@ static const char* cullModeName(GraphicsInterface::CullModes cullMode) {
 }
 
 RenderProfileScope::RenderProfileScope(GraphicsInterface* graphicsWrapper, const GraphicsPipelineStage& stage, bool clear) : graphicsWrapper(graphicsWrapper) {
+    beginStage(stage, clear);
+}
+
+void RenderProfileScope::beginStage(const GraphicsPipelineStage& stage, bool clear) {
     if (graphicsWrapper == nullptr || !ProfilerState::isTracingGpuRendering()) {
         return;
     }

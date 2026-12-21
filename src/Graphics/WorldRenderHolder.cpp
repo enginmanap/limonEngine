@@ -6,6 +6,7 @@
 
 #include "../World.h"
 #include "../BulletDebugDrawer.h"
+#include "../Editor/Editor.h"
 #include "../AI/AIMovementGrid.h"
 #include "../GUI/GUILayer.h"
 #include "../GUI/GUICursor.h"
@@ -150,6 +151,37 @@ void WorldRenderHolder::drawDebugInformation(const std::shared_ptr<GraphicsProgr
         }
     }
     world.debugDrawer->flushDraws();
+}
+
+bool WorldRenderHolder::hasSky() const {
+    return world.sky != nullptr;
+}
+
+bool WorldRenderHolder::hasParticleEmitters() const {
+    return !world.emitters.empty();
+}
+
+bool WorldRenderHolder::hasGPUParticleEmitters() const {
+    return !world.gpuParticleEmitters.empty();
+}
+
+bool WorldRenderHolder::hasDebugInformation() const {
+    if (world.dynamicsWorld->getDebugDrawer()->getDebugMode() != btIDebugDraw::DBG_NoDebug) {
+        return true;
+    }
+    if (world.debugDrawer->hasPendingLines()) {//GUI debug and trigger boxes add lines outside drawDebugInformation, skipping would leave them unflushed
+        return true;
+    }
+    for (const std::pair<const uint32_t, std::vector<Line>> &drawLinePair: world.options->getLogger()->getDrawLines()) {
+        if (!drawLinePair.second.empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool WorldRenderHolder::hasEditorWork() const {
+    return world.editor->hasRenderWork();
 }
 
 void WorldRenderHolder::drawSky(const std::shared_ptr<GraphicsProgram>& renderProgram) const {

@@ -24,18 +24,34 @@ void GraphicsPipeline::initialize() {
     }
 }
 
+void GraphicsPipeline::activateStage(StageInfo &stageInfo, RenderProfileScope &stageScope) {
+    lastStageInfo = &stageInfo;//previews reactivate it, so only a stage that ran
+    stageScope.beginStage(*stageInfo.stage, stageInfo.clear);
+    PROFILE_RENDERING("GraphicsPipeline::activateStage");//framebuffer switch and clear, apart from what the methods draw
+    stageInfo.stage->activate(stageInfo.clear);
+}
+
 void GraphicsPipeline::render() {
     for(auto& stageInfo:pipelineStages) {
-        lastStageInfo = &stageInfo;
-        RenderProfileScope stageScope(graphicsWrapper, *stageInfo.stage, stageInfo.clear);
-        {
-            PROFILE_RENDERING("GraphicsPipeline::activateStage");//framebuffer switch and clear, apart from what the methods draw
-            stageInfo.stage->activate(stageInfo.clear);
+        //a stage that nothing draws to and nothing clears is never activated, its outputs stay as they are
+        RenderProfileScope stageScope(graphicsWrapper);
+        bool isActivated = false;
+        if (stageInfo.clear) {
+            activateStage(stageInfo, stageScope);//a Force stage clears even with no work, its readers may need the clear
+            isActivated = true;
         }
         for(auto& renderMethod:stageInfo.renderMethods) {
+            PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod, stageInfo.stage.get());
+            if (!renderMethod.hasWork(context)) {
+                context.clear();
+                continue;
+            }
+            if (!isActivated) {
+                activateStage(stageInfo, stageScope);
+                isActivated = true;
+            }
             RenderProfileScope methodScope(graphicsWrapper, renderMethod.getName(), renderMethod.getGlslProgram().get(),
                                            renderMethod.getCameraName(), renderMethod.getRenderTags());
-            PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod, stageInfo.stage.get());
             renderMethod(context);
             context.clear();
         }

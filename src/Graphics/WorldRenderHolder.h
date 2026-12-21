@@ -37,6 +37,11 @@ public:
                                              bool clearsOwnLayers, const std::shared_ptr<GraphicsProgram> &program, GraphicsPipelineStage* stage);
 
     void drawLight(const PipelineRenderContext::CameraEntry &cameraEntry, const std::shared_ptr<GraphicsProgram> &renderProgram) const;
+    bool hasSky() const;
+    bool hasParticleEmitters() const;
+    bool hasGPUParticleEmitters() const;
+    bool hasDebugInformation() const;
+    bool hasEditorWork() const;
     void drawSky(const std::shared_ptr<GraphicsProgram> &renderProgram) const;
     void drawGUIImages(const std::shared_ptr<GraphicsProgram> &renderProgram) const;
     void drawGUITexts(const std::shared_ptr<GraphicsProgram> &renderProgram) const;

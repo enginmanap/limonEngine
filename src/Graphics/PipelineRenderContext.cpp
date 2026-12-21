@@ -130,6 +130,26 @@ uint32_t PipelineRenderContext::getLightLayer(uint32_t renderListIndex) const {
     return cameraEntries[renderListIndex].lightLayer;
 }
 
+bool PipelineRenderContext::hasSky() const {
+    return worldRenderSource->hasSky();
+}
+
+bool PipelineRenderContext::hasParticleEmitters() const {
+    return worldRenderSource->hasParticleEmitters();
+}
+
+bool PipelineRenderContext::hasGPUParticleEmitters() const {
+    return worldRenderSource->hasGPUParticleEmitters();
+}
+
+bool PipelineRenderContext::hasDebugInformation() const {
+    return worldRenderSource->hasDebugInformation();
+}
+
+bool PipelineRenderContext::hasEditorWork() const {
+    return worldRenderSource->hasEditorWork();
+}
+
 void PipelineRenderContext::drawSky() const {
     worldRenderSource->drawSky(*program);
 }

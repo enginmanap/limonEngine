@@ -30,6 +30,7 @@ public:
         std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> method;
         std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::vector<LimonTypes::GenericParameter>&)> finalizer;
         std::shared_ptr<GraphicsProgram> glslProgram;
+        std::shared_ptr<const RenderMethodInterface> workSource;//nullptr for None, which never has work
         std::vector<LimonTypes::GenericParameter> parameters;
         uint32_t priority{};
         bool clearsOwnLayers = false;
@@ -135,6 +136,14 @@ public:
             return canClearOwnLayers;
         }
 
+        void setWorkSource(const std::shared_ptr<const RenderMethodInterface> &workSource) {
+            this->workSource = workSource;
+        }
+
+        bool hasWork(const PipelineRenderContext &context) const {
+            return workSource != nullptr && workSource->hasWork(context);
+        }
+
         void setCanClearOwnLayers(bool canClearOwnLayers) {
             this->canClearOwnLayers = canClearOwnLayers;
         }
@@ -192,6 +201,7 @@ public:
                                     glslProgram
                 );
                 method.setCanClearOwnLayers(methodInterface->canClearOwnLayers());
+                method.setWorkSource(methodInterface);
                 return method;
             }
         }

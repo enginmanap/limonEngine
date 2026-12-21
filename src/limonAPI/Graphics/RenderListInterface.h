@@ -122,6 +122,8 @@ protected:
     virtual RenderOrder getStageRenderOrder() const = 0;
 
 public:
+    virtual bool isEmpty() const = 0;//nothing of the stage's tags was culled in for this camera
+
     //a program that needs a material exits when it draws these
     InstanceGroupRange<MeshInstanceGroupSequence, MeshInstanceGroup> groupByMeshIgnoringMaterials() {
         return InstanceGroupRange<MeshInstanceGroupSequence, MeshInstanceGroup>(beginGroupByMeshIgnoringMaterials(getStageRenderOrder()));

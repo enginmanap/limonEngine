@@ -70,6 +70,10 @@ public:
     int getDebugMode() const { return currentMode; }
 
     void flushDraws();
+
+    bool hasPendingLines() const {
+        return !lineBuffer.empty();
+    }
 };
 
 

@@ -101,6 +101,11 @@ public:
     void clearOwnLayers(uint32_t renderListIndex) const override;
     void attachOwnLayers(uint32_t renderListIndex) const override;
 
+    bool hasSky() const override;
+    bool hasParticleEmitters() const override;
+    bool hasGPUParticleEmitters() const override;
+    bool hasDebugInformation() const;//engine only, like drawEditor
+    bool hasEditorWork() const;
     void drawSky() const override;
     void drawGUIImages() const override;
     void drawGUITexts() const override;

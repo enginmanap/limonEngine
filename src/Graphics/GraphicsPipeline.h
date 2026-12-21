@@ -19,6 +19,7 @@
 class World;
 class GraphicsProgram;
 class RenderMethodInterface;
+class RenderProfileScope;
 
 class GraphicsPipeline {
 public:
@@ -86,6 +87,8 @@ private:
     GraphicsPipeline() = default;//used for deserialize
     GraphicsPipeline::StageInfo* lastStageInfo = nullptr;
     GraphicsInterface* graphicsWrapper = nullptr;
+
+    void activateStage(StageInfo &stageInfo, RenderProfileScope &stageScope);
 
 public:
     explicit GraphicsPipeline(RenderMethods renderMethods) : renderMethods(std::move(renderMethods)) {}

@@ -9,6 +9,7 @@
 #include <limonAPI/Graphics/RenderMethodInterface.h>
 #include "PipelineRenderContext.h"
 #include "../Camera/Camera.h"
+#include "../Occlusion/RenderList.h"
 
 //registered in RenderMethods.cpp, register nothing here: every file including this would register them again
 namespace BuiltInRenderMethods {
@@ -25,6 +26,12 @@ public:
     void renderFrame(GraphicsProgram* program, const RenderContext &context) final {
         static_cast<Method*>(this)->render(program, static_cast<const PipelineRenderContext&>(context));//the engine passes nothing else
     }
+
+    bool hasWork(const RenderContext &context) const final {
+        return static_cast<const Method*>(this)->wouldRender(static_cast<const PipelineRenderContext&>(context));
+    }
+
+    bool wouldRender(const PipelineRenderContext &context [[gnu::unused]]) const { return true; }//a method with its own hides this
 };
 
 class TaggedObjects final : public BuiltInRenderMethod<TaggedObjects> {
@@ -33,6 +40,16 @@ public:
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 5; }
+
+    bool wouldRender(const PipelineRenderContext &context) const {
+        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
+            const RenderList* renderList = context.getCameraEntry(entryIndex).renderList;
+            if (renderList != nullptr && !renderList->isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     void render(GraphicsProgram* program, const PipelineRenderContext &context) {
         for (uint32_t renderListIndex = 0; renderListIndex < context.getRenderListCount(); ++renderListIndex) {
@@ -62,6 +79,18 @@ public:
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 2; }
     bool canClearOwnLayers() const override { return true; }
+
+    //a cascade without casters still counts, it has to be cleared
+    bool wouldRender(const PipelineRenderContext &context) const {
+        long cascadeCount = cascadeCountOption.get();
+        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
+            const PipelineRenderContext::CameraEntry& cameraEntry = context.getCameraEntry(entryIndex);
+            if ((long)cameraEntry.lightLayer < cascadeCount && cameraEntry.camera->isDirty()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         long cascadeCount = cascadeCountOption.get();
@@ -95,6 +124,16 @@ public:
     uint32_t getPriority() const override { return 1; }
     bool canClearOwnLayers() const override { return true; }
 
+    //a light without casters still counts, it has to be cleared
+    bool wouldRender(const PipelineRenderContext &context) const {
+        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
+            if (context.getCameraEntry(entryIndex).camera->isDirty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
             if (!context.getCameraEntry(entryIndex).camera->isDirty()) {
@@ -124,6 +163,7 @@ public:
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 13; }
+    bool wouldRender(const PipelineRenderContext &context) const { return context.hasParticleEmitters(); }
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         context.drawParticleEmitters();
     }
@@ -135,6 +175,7 @@ public:
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 14; }
+    bool wouldRender(const PipelineRenderContext &context) const { return context.hasGPUParticleEmitters(); }
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         context.drawGPUParticleEmitters();
     }
@@ -146,6 +187,7 @@ public:
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 20; }
+    bool wouldRender(const PipelineRenderContext &context) const { return context.hasSky(); }
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         context.drawSky();
     }
@@ -179,6 +221,7 @@ public:
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 24; }
+    bool wouldRender(const PipelineRenderContext &context) const { return context.hasDebugInformation(); }
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         context.drawDebugInformation();
     }
@@ -190,6 +233,7 @@ public:
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 90; }
+    bool wouldRender(const PipelineRenderContext &context) const { return context.hasEditorWork(); }
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         context.drawEditor();
     }

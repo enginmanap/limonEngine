@@ -24,6 +24,9 @@ public:
     virtual void attachOwnLayers(uint32_t renderListIndex) const = 0;
 
     //world content, drawn with the render method's own program
+    virtual bool hasSky() const = 0;
+    virtual bool hasParticleEmitters() const = 0;
+    virtual bool hasGPUParticleEmitters() const = 0;
     virtual void drawSky() const = 0;
     virtual void drawGUIImages() const = 0;
     virtual void drawGUITexts() const = 0;

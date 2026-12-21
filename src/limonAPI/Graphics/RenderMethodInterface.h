@@ -115,6 +115,10 @@ public:
     //true only if renderFrame calls RenderContext::clearOwnLayers, a node set to Method clears is refused otherwise
     virtual bool canClearOwnLayers() const = 0;
 
+    //asked every frame before renderFrame, false skips the call. If no method of a stage has work, the stage isn't activated
+    //either, unless it is set to Force clear. Same context as renderFrame
+    virtual bool hasWork(const RenderContext &context [[gnu::unused]]) const { return true; }
+
     virtual bool initRender(GraphicsProgram *program[[gnu::unused]],
                             std::vector<LimonTypes::GenericParameter> parameters[[gnu::unused]]) { return true;};
 

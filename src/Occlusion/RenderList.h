@@ -65,6 +65,11 @@ public:
         buildState = BuildState::FINALIZED;
     }
 
+    LIMON_FORCE_INLINE bool isEmpty() const {
+        exitIfBuilding("asked if empty");
+        return data.drawDataSet.usedDrawDataCount == 0;
+    }
+
     //appends the model of every instance whose draw needs a pose, a model with several meshes comes more than once
     LIMON_FORCE_INLINE void collectModelsNeedingPose(std::vector<uint32_t> &modelIds) const {
         exitIfBuilding("read for poses");

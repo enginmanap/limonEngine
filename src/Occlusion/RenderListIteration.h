@@ -70,6 +70,9 @@ public:
 
     void setSource(const RenderListData &data, GraphicsInterface* graphicsWrapper, bool forceNotAnimated);
     void clearSource();//ends the walk too
+    bool isSourceEmpty() const {
+        return data == nullptr || data->drawDataSet.usedDrawDataCount == 0;
+    }
     static void exitIfOpen(const char *operation);
 
     //only the group classes call the group methods, and they are only handed out between a next() that returned true and the following one
@@ -185,6 +188,10 @@ public:
 
     RenderListIteration& getIteration() {
         return iteration;
+    }
+
+    bool isEmpty() const override {
+        return iteration.isSourceEmpty();
     }
 
     void setStageRenderOrder(RenderOrder renderOrder) {

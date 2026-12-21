@@ -282,6 +282,7 @@ public:
     void renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram);
     //World calls this every frame, editor shown or not, so occlusion_debugReverse works with the editor closed
     void renderOcclusionDebugOverlay(const std::shared_ptr<GraphicsProgram> &graphicsProgram) const;
+    bool hasRenderWork() const;//false means World::ImGuiFrameSetup would draw nothing
     void applyPendingPick();
 
     void addGUITextControls();

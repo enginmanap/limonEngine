@@ -26,7 +26,9 @@ class RenderProfileScope {
     void begin(Category category, const std::string& label, const std::string& text);
 
 public:
+    explicit RenderProfileScope(GraphicsInterface* graphicsWrapper) : graphicsWrapper(graphicsWrapper) {}//records nothing until beginStage
     RenderProfileScope(GraphicsInterface* graphicsWrapper, const GraphicsPipelineStage& stage, bool clear);
+    void beginStage(const GraphicsPipelineStage& stage, bool clear);//for a stage that is only activated once a method has work
     RenderProfileScope(GraphicsInterface* graphicsWrapper, const std::string& methodName, const GraphicsProgram* program,
                        const std::string& cameraName, const std::vector<HashUtil::HashedString>& tags);
     RenderProfileScope(GraphicsInterface* graphicsWrapper, const Light& light, uint32_t layer);

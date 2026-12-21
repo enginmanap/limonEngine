@@ -797,6 +797,10 @@ void Editor::putPickReferencedObjectButton(GameObject* referencedObject, const s
     ImGui::EndDisabled();
 }
 
+bool Editor::hasRenderWork() const {
+    return world->currentPlayersSettings->editorShown || world->showProfilerOverlay || occlusionDebugReverseOption.getOrDefault(false);
+}
+
 void Editor::renderOcclusionDebugOverlay(const std::shared_ptr<GraphicsProgram> &graphicsProgram) const {
     if (!occlusionDebugReverseOption.getOrDefault(false)) {
         return;
