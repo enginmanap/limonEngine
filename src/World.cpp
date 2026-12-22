@@ -187,26 +187,28 @@ World::World(const std::string &name, PlayerInfo startingPlayerType, InputHandle
 
     OptionsUtil::Options::Option<std::string> renderPipelineOption = options->getOption<std::string>(HASH("render_pipeline"));
     std::vector<std::string> pipelineLoadErrors;
-    renderPipeline = GraphicsPipeline::deserialize(renderPipelineOption.getOrDefault(""), graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
+    std::shared_ptr<GraphicsPipeline> loadedPipeline = GraphicsPipeline::deserialize(renderPipelineOption.getOrDefault(""), graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
 
-    if(renderPipeline == nullptr) {
+    if(loadedPipeline == nullptr) {
         //use default if no custom is found
         std::cerr << "Render pipeline can't be used, loading default." << std::endl;
-        renderPipeline = GraphicsPipeline::deserialize("./Engine/renderPipeline.xml", graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
+        loadedPipeline = GraphicsPipeline::deserialize("./Engine/renderPipeline.xml", graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
     }
-    if(renderPipeline == nullptr) {
+    if(loadedPipeline == nullptr) {
         //only draws ImGui, so the editor is still there to fix the pipeline
         std::cerr << "Default render pipeline can't be used either, loading the editor only pipeline." << std::endl;
-        renderPipeline = GraphicsPipeline::deserialize("./Engine/imguiOnlyRenderPipeline.xml", graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
-        if (renderPipeline == nullptr) {
+        loadedPipeline = GraphicsPipeline::deserialize("./Engine/imguiOnlyRenderPipeline.xml", graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
+        if (loadedPipeline == nullptr) {
             std::cerr << "Editor only render pipeline can't be loaded, please check if your installation is correct. Exiting" << std::endl;
             std::exit(-1);
         }
+        makePipelineCurrent(loadedPipeline);
         setupRenderForPipeline();
         createEditorPlayerIfMissing(*inputHandler);
         switchPlayer(editorPlayer, *inputHandler);
         editor->showPipelineFallback(renderPipeline, pipelineLoadErrors);
     } else {
+        makePipelineCurrent(loadedPipeline);
         setupRenderForPipeline();
     }
     editor->extractPipelineStages(*renderPipeline);
@@ -1621,13 +1623,21 @@ void World::removeCameraRig(uint32_t rigID) {
     unusedIDs.push(rigID);
 }
 
-void World::activateRenderPipeline(const std::shared_ptr<GraphicsPipeline> &pipeline) {
+void World::makePipelineCurrent(const std::shared_ptr<GraphicsPipeline> &pipeline) {
+    if (renderPipeline != nullptr && renderPipeline != pipeline) {
+        renderPipeline->finalize();//one kept as the editor's backup can come back, it is initialized again then
+    }
     renderPipeline = pipeline;
+    renderPipeline->initialize();
     for (Light* light : activeLights) {
         for (Camera* camera : light->getCameras()) {
             camera->resetDrawn();//its layers are the old pipeline's
         }
     }
+}
+
+void World::activateRenderPipeline(const std::shared_ptr<GraphicsPipeline> &pipeline) {
+    makePipelineCurrent(pipeline);
     setupRenderForPipeline();
     tagSystem.pipelineChanged(*pipeline);
     visibilityManager->onPipelineChange();

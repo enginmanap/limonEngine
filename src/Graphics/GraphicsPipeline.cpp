@@ -19,7 +19,9 @@ void GraphicsPipeline::initialize() {
     for(auto& stageInfo:pipelineStages) {
         stageInfo.stage->activate(stageInfo.clear);
         for(auto& renderMethod:stageInfo.renderMethods) {
-            renderMethod.initialize();
+            if (!renderMethod.getInitialized()) {//initRender runs once per finalize
+                renderMethod.initialize();
+            }
         }
     }
 }
@@ -328,8 +330,7 @@ GraphicsPipeline::deserialize(const std::string &graphicsPipelineFileName, Graph
     graphicsPipeline->printTextureUnits(graphicsWrapper, graphicsPipelineFileName);
 
     graphicsPipeline->setGraphicsWrapper(graphicsWrapper);
-    graphicsPipeline->initialize();
-    return graphicsPipeline;
+    return graphicsPipeline;//not initialized, World::makePipelineCurrent does that
 }
 
 bool

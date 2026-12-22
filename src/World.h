@@ -484,6 +484,7 @@ private:
     void addSound(Sound* sound);
 
     void setupRenderForPipeline() const;
+    void makePipelineCurrent(const std::shared_ptr<GraphicsPipeline> &pipeline);//the only place a pipeline becomes current, its methods are initialized here
 
     World(const std::string &name, PlayerInfo startingPlayerType, InputHandler *inputHandler,
           std::shared_ptr<AssetManager> assetManager, OptionsUtil::Options *options, ProfilerSystem* profilerSystem, FrameTimeTracker* frameTimeTracker,

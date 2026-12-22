@@ -3634,14 +3634,7 @@ void Editor::drawNodeEditor() {
     }
     if(this->pipelineExtension->isPipelineBuilt()) {
         if (ImGui::Button("Activate")) {
-            std::shared_ptr<GraphicsPipeline> builtRenderPipeline = this->pipelineExtension->handOverBuiltPipeline();
-            for(auto& stage:builtRenderPipeline->getStages()) {
-                for(auto& method:stage.renderMethods) {
-                    if(!method.getInitialized()) {
-                        method.initialize();
-                    }
-                }
-            }
+            std::shared_ptr<GraphicsPipeline> builtRenderPipeline = this->pipelineExtension->handOverBuiltPipeline();//initialized when it becomes current
             std::vector<LimonTypes::GenericParameter> empty;
             handleId = world->apiAccessor->addTimedEventAPI(10000, true,
                                         [&](const std::vector<LimonTypes::GenericParameter> &) {
