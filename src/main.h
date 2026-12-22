@@ -59,6 +59,7 @@ class GameEngine {
     // we use 64 bit in the engine side to prevent overflow while calculating. After calculation 32bits is enough
     uint64_t simulationStartWallTime = 0;
     uint64_t ticksRun = 0;
+    uint64_t tickCount = 0;//never reset, ticksRun restarts with every world switch
 
     ScriptManager* scriptManager = nullptr;
     bool headless = false;

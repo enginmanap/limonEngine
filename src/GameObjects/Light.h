@@ -45,7 +45,6 @@ private:
     static constexpr float MINIMUM_ATTENUATION_CONSTANT = 0.01f;
     glm::vec3 ambientColor = glm::vec3(0,0,0); //this will be added to all objects on shading phase
     std::vector<Camera*> directionalCameras;
-    mutable std::vector<glm::mat4> directionalCameraMatrices;
     std::vector<Camera*> cubeCameras;// There is only one, but to keep the interface we do it this way
     LightTypes lightType;
     bool frustumChanged = true;
@@ -207,24 +206,6 @@ public:
 
     LightTypes getLightType() const {
         return lightType;
-    }
-
-     const std::vector<glm::mat4>& getShadowMatrices() const {
-        if (this->lightType == LightTypes::POINT) {
-            return static_cast<CubeCamera*>(cubeCameras[0])->getRenderMatrices();
-        } else if(this->lightType == LightTypes::DIRECTIONAL) {
-            directionalCameraMatrices.clear();
-            for (size_t i = 0; i < directionalCameras.size(); ++i) {
-                directionalCameraMatrices.emplace_back(static_cast<OrthographicCamera*>(directionalCameras[i])->getOrthogonalCameraMatrix());
-            }
-            return directionalCameraMatrices;
-        }
-        std::cerr << "camera type is unknown, returning as directional." << std::endl;
-         directionalCameraMatrices.clear();
-         for (size_t i = 0; i < directionalCameras.size(); ++i) {
-             directionalCameraMatrices.emplace_back(static_cast<OrthographicCamera*>(directionalCameras[i])->getOrthogonalCameraMatrix());
-         }
-         return directionalCameraMatrices;
     }
 
     bool isFrustumChanged() const {

@@ -79,8 +79,12 @@ public:
         exit(-1);
     }
 
-    const std::vector<glm::mat4>& getRenderMatrices() const {
-        return renderMatrices;
+    void copyShadowMatricesTo(std::vector<glm::mat4>& shadowMatrices) const override {
+        shadowMatrices = renderMatrices;
+    }
+
+    float getRange() const override {
+        return activeDistance;
     }
 
     const glm::vec3& getPosition() const override {

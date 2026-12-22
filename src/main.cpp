@@ -431,7 +431,8 @@ void GameEngine::run() {
                 inputHandler->mapInput();
             }
 
-            currentWorld->play(*inputHandler, (uint32_t)SDL3Helper::getTicks());
+            ++tickCount;
+            currentWorld->play(*inputHandler, (uint32_t)SDL3Helper::getTicks(), tickCount);
             ++ticksRun;
             simulationRun = true;
 

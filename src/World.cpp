@@ -272,7 +272,7 @@ void World::applyAudioVolumeOptionsIfChanged() {
   * @param inputHandler
   * @return
   */
- void World::play(InputHandler &inputHandler, uint32_t wallTimeMs) {
+ void World::play(InputHandler &inputHandler, uint32_t wallTimeMs, uint64_t tick) {
     // we need to apply the defferred aseet changes, like convertion to limonmodel, or LOD overrides.
     // If we put it after the editor update, quit request would have skipped the limonModel conversion, so in the beginning.
     editor->applyPendingCommands();
@@ -284,6 +284,7 @@ void World::applyAudioVolumeOptionsIfChanged() {
      }
 
      this->wallTime = wallTimeMs;
+     this->tickCount = tick;
      //Seperating physics step and visibility, because physics is used by camera, and camera is used by visibility
      if(currentPlayersSettings->worldSimulation) {
          ++simulatedTicks;
@@ -463,6 +464,13 @@ void World::prepareFrame() {
         PROFILE_VISIBILITY("World::prepareFrame::stepLights");
         for (size_t j = 0; j < activeLights.size(); ++j) {
             activeLights[j]->step(gameTime, playerCamera);
+            //the light block goes up before the draws, so this can't wait for them
+            for (Camera* camera : activeLights[j]->getCameras()) {
+                const bool willBeDrawn = camera->isDirty();//the shadow methods draw the dirty ones, a cascade off its turn is clean
+                if (willBeDrawn || !camera->wasDrawn()) {//never drawn has no depth to match yet, a pipeline without shadows still lights with these
+                    camera->updateShaderView(tickCount, willBeDrawn);
+                }
+            }
         }
     }
     fillLightBlock();
@@ -1615,6 +1623,11 @@ void World::removeCameraRig(uint32_t rigID) {
 
 void World::activateRenderPipeline(const std::shared_ptr<GraphicsPipeline> &pipeline) {
     renderPipeline = pipeline;
+    for (Light* light : activeLights) {
+        for (Camera* camera : light->getCameras()) {
+            camera->resetDrawn();//its layers are the old pipeline's
+        }
+    }
     setupRenderForPipeline();
     tagSystem.pipelineChanged(*pipeline);
     visibilityManager->onPipelineChange();
@@ -2042,7 +2055,7 @@ void World::updateActiveLights(bool forceUpdate) {
     }
 
     // Now update visibility manager with new lights we just set
-    //Removal part
+    //Removal part, frees the slots the adding part gives out
     for (Light* light : previousActiveLights) {
         bool stillActive = false;
         for (Light* newLight : activeLights) {
@@ -2051,6 +2064,7 @@ void World::updateActiveLights(bool forceUpdate) {
         if (!stillActive) {
             for (Camera* camera : light->getCameras()) {
                 visibilityManager->removeCamera(camera);
+                camera->setLightSlot(-1);
             }
         }
     }
@@ -2067,41 +2081,85 @@ void World::updateActiveLights(bool forceUpdate) {
             light->setFrustumChanged(true);
         }
     }
+
+    //a light keeps its slot while it is active, its shadow layers follow from it
+    std::vector<bool> usedSlots(maxLightsOption.getOrDefault(4), false);
+    std::vector<Light*> lightsWithoutSlot;
+    for (Light* light : activeLights) {
+        const int32_t slot = light->getCameras()[0]->getLightSlot();//all cameras of a light have the same one
+        if (slot >= 0 && slot < (int32_t)usedSlots.size()) {
+            usedSlots[slot] = true;
+        } else {//new, or past the end because the option got smaller
+            lightsWithoutSlot.emplace_back(light);
+        }
+    }
+    int32_t freeSlot = 0;
+    for (Light* light : lightsWithoutSlot) {
+        while (freeSlot < (int32_t)usedSlots.size() && usedSlots[freeSlot]) {
+            ++freeSlot;
+        }
+        if (freeSlot == (int32_t)usedSlots.size()) {
+            std::cerr << "No free slot for a light, " << activeLights.size() << " are active and the light block holds " << usedSlots.size() << ". Exiting." << std::endl;
+            exit(-1);
+        }
+        for (Camera* camera : light->getCameras()) {
+            camera->setLightSlot(freeSlot);
+        }
+        ++freeSlot;
+    }
 }
+
 void World::fillLightBlock() {
     PROFILE_VISIBILITY("World::fillLightBlock");
-    const size_t lightSlotCount = static_cast<size_t>(maxLightsOption.getOrDefault(4));//the shader sizes the block from the same option
-    if (activeLights.size() > lightSlotCount) {
-        std::cerr << "Can't upload " << activeLights.size() << " lights, the light block holds " << lightSlotCount << ". Extra lights are dropped." << std::endl;
+    std::vector<const Light*> lightsBySlot(maxLightsOption.getOrDefault(4), nullptr);//the shader sizes the block from the same option
+    for (const Light* light : activeLights) {
+        const int32_t slot = light->getCameras()[0]->getLightSlot();
+        if (slot < (int32_t)lightsBySlot.size()) {//the option can shrink before the next updateActiveLights
+            lightsBySlot[slot] = light;
+        }
     }
-    //member order is LightSource in Lights.glsl. Slots past the active lights stay zero, type 0 like a removed light
+    //member order is LightSource in Lights.glsl. Free slots stay zero, type 0 like a removed light
     UniformBlockData &lightBlock = frameData.lightBlock;
     lightBlock.clear();
-    for (size_t lightIndex = 0; lightIndex < lightSlotCount; ++lightIndex) {
-        const Light* light = lightIndex < activeLights.size() ? activeLights[lightIndex] : nullptr;
+    for (const Light* light : lightsBySlot) {
         lightBlock.beginStruct();
-        for (size_t matrixIndex = 0; matrixIndex < 6; ++matrixIndex) {
-            bool matrixPresent = light != nullptr && matrixIndex < light->getShadowMatrices().size();
-            lightBlock.addMat4(matrixPresent ? light->getShadowMatrices()[matrixIndex] : glm::mat4(0.0f));
+        size_t matrixCount = 0;
+        if (light != nullptr) {
+            for (const Camera* camera : light->getCameras()) {
+                for (const glm::mat4& shadowMatrix : camera->getShaderShadowMatrices()) {
+                    if (matrixCount < 6) {
+                        lightBlock.addMat4(shadowMatrix);
+                        ++matrixCount;
+                    }
+                }
+            }
+        }
+        for (; matrixCount < 6; ++matrixCount) {
+            lightBlock.addMat4(glm::mat4(0.0f));
         }
         if (light != nullptr) {
+            glm::vec3 position = light->getPosition();
             glm::vec3 pointAttenuationOrShadowTexels = light->getAttenuation();
             float pointIntensityOrShadowTexel = light->getIntensity();
             float pointRadiusOrShadowTexel = light->getActiveDistance();
             float pointFalloffOrShadowTexel = light->getFalloffExponent();
-            if (light->getLightType() == Light::LightTypes::DIRECTIONAL) {
+            if (light->getLightType() == Light::LightTypes::POINT) {
+                //the cube's depth is the distance to this position over this radius
+                position = light->getCameras()[0]->getShaderPosition();
+                pointRadiusOrShadowTexel = light->getCameras()[0]->getShaderRange();
+            } else if (light->getLightType() == Light::LightTypes::DIRECTIONAL) {
                 //directional lights carry cascade texel world sizes in the point fields, _ShadowTexelWorldSize reads them in this order
                 float texelWorldSizes[Light::MAX_DIRECTIONAL_CASCADES] = {};
                 const std::vector<Camera*>& cascadeCameras = light->getCameras();
                 for (size_t cascadeIndex = 0; cascadeIndex < cascadeCameras.size() && cascadeIndex < Light::MAX_DIRECTIONAL_CASCADES; ++cascadeIndex) {
-                    texelWorldSizes[cascadeIndex] = cascadeCameras[cascadeIndex]->getPixelSize();
+                    texelWorldSizes[cascadeIndex] = cascadeCameras[cascadeIndex]->getShaderPixelSize();
                 }
                 pointAttenuationOrShadowTexels = glm::vec3(texelWorldSizes[0], texelWorldSizes[1], texelWorldSizes[2]);
                 pointIntensityOrShadowTexel = texelWorldSizes[3];
                 pointRadiusOrShadowTexel = texelWorldSizes[4];
                 pointFalloffOrShadowTexel = texelWorldSizes[5];
             }
-            lightBlock.addVec3(light->getPosition());
+            lightBlock.addVec3(position);
             lightBlock.addFloat(pointRadiusOrShadowTexel);
             lightBlock.addVec3(light->getColor());
             lightBlock.addInt(static_cast<int32_t>(light->getLightType()));

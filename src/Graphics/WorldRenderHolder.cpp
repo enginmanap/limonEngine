@@ -43,17 +43,16 @@ PipelineRenderContext& WorldRenderHolder::fillRenderContext(const std::string &c
     std::unordered_map<Camera*, std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher>*>& cullingResults = world.visibilityManager->getCullingResults();
     //lights before the tag check: a method clearing its own layers clears an active light's even with nothing to draw
     if (cameraName == HardCodedTags::CAMERA_LIGHT_DIRECTIONAL || cameraName == HardCodedTags::CAMERA_LIGHT_POINT) {
-        //walk the active lights, not the cameras: an inactive light's cameras are culled too, and the index is what the shaders know a light by
-        const std::vector<Light*>& activeLights = world.activeLights;
-        for (uint32_t lightIndex = 0; lightIndex < activeLights.size(); ++lightIndex) {
-            const std::vector<Camera*>& lightCameras = activeLights[lightIndex]->getCameras();
+        //walk the active lights, not the cameras: a light's cameras have to come together, in cascade order
+        for (Light* light : world.activeLights) {
+            const std::vector<Camera*>& lightCameras = light->getCameras();
             for (uint32_t lightLayer = 0; lightLayer < lightCameras.size(); ++lightLayer) {
                 if (!lightCameras[lightLayer]->hasTag(hashedCameraTag)) {
                     continue;
                 }
                 std::unordered_map<Camera*, std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher>*>::const_iterator cullingResult = cullingResults.find(lightCameras[lightLayer]);
                 const RenderList* renderList = (tags.empty() || cullingResult == cullingResults.end()) ? nullptr : findRenderListForTags(*cullingResult->second, tags);
-                renderContext.addCamera(lightCameras[lightLayer], renderList, activeLights[lightIndex], (int32_t)lightIndex, lightLayer);
+                renderContext.addCamera(lightCameras[lightLayer], renderList, light, lightCameras[lightLayer]->getLightSlot(), lightLayer);
             }
         }
         return renderContext;

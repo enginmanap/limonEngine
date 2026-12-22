@@ -16,6 +16,14 @@ class CameraAttachment;
 class Camera {
     std::vector<HashUtil::HashedString> selfTags;
 
+    //what shaders read for a light's camera. It has to match the depth in its layers, so it only follows the camera when it is drawn
+    std::vector<glm::mat4> shaderShadowMatrices;
+    glm::vec3 shaderPosition = glm::vec3(0.0f);
+    float shaderPixelSize = 0.0f;
+    float shaderRange = 0.0f;
+    int32_t lightSlot = -1;//index in the light block, its layers follow from it. -1 for inactive lights and the player
+    uint64_t drawnTick = 0;
+    bool drawn = false;
 
 protected:
     std::string name;
@@ -224,6 +232,65 @@ public:
 
     const std::vector<HashUtil::HashedString>& getTags() const{
         return selfTags;
+    }
+
+    //a light's camera: the matrices its layers are drawn with
+    virtual void copyShadowMatricesTo(std::vector<glm::mat4>& shadowMatrices) const {
+        shadowMatrices.clear();
+    }
+
+    //a point light's camera: the distance its depth is divided by
+    virtual float getRange() const {
+        return 0.0f;
+    }
+
+    //only when it will be drawn, or was never drawn. Otherwise shaders read values its layers weren't drawn with
+    void updateShaderView(uint64_t tick, bool willBeDrawn) {
+        copyShadowMatricesTo(shaderShadowMatrices);
+        shaderPosition = getPosition();
+        shaderPixelSize = getPixelSize();
+        shaderRange = getRange();
+        if (willBeDrawn) {
+            drawnTick = tick;
+            drawn = true;
+        }
+    }
+
+    const std::vector<glm::mat4>& getShaderShadowMatrices() const {
+        return shaderShadowMatrices;
+    }
+
+    const glm::vec3& getShaderPosition() const {
+        return shaderPosition;
+    }
+
+    float getShaderPixelSize() const {
+        return shaderPixelSize;
+    }
+
+    float getShaderRange() const {
+        return shaderRange;
+    }
+
+    int32_t getLightSlot() const {
+        return lightSlot;
+    }
+
+    void setLightSlot(int32_t lightSlot) {
+        this->lightSlot = lightSlot;
+        resetDrawn();//the new slot's layers hold another light's depth
+    }
+
+    bool wasDrawn() const {
+        return drawn;
+    }
+
+    uint64_t getDrawnTick() const {
+        return drawnTick;
+    }
+
+    void resetDrawn() {
+        drawn = false;
     }
 
 };

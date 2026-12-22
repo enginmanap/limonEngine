@@ -310,6 +310,7 @@ private:
     ALHelper::DistanceModel soundDistanceModel = ALHelper::DistanceModel::LINEAR_CLAMPED;
 
     uint32_t simulatedTicks = 0; //Only increases when simulation is on.
+    uint64_t tickCount = 0;//the engine's, it also counts ticks other worlds played
     uint32_t gameTime = 0;
     uint32_t wallTime = 0;
     //only grows as models are added, deleting or moving them never shrinks it
@@ -521,7 +522,7 @@ private:
 public:
     ~World();
 
-    void play(InputHandler &, uint32_t wallTimeMs);
+    void play(InputHandler &, uint32_t wallTimeMs, uint64_t tick);
 
     // prepares rendering part, after simulation. Only happens once per render frame, unlike simulation, which can run multiple times
     // in case of low framerate to catch up

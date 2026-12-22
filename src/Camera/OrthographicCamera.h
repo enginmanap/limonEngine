@@ -207,8 +207,8 @@ public:
         return std::max(nearDepth, glm::distance(viewer, boxCenter + alongLight * lightDirection) - glm::length(aabbMax - aabbMin) * 0.5f);
     }
 
-    const glm::mat4& getOrthogonalCameraMatrix()  {
-        return cameraProjectionMatrix;
+    void copyShadowMatricesTo(std::vector<glm::mat4>& shadowMatrices) const override {
+        shadowMatrices.assign(1, cameraProjectionMatrix);
     }
 
     const glm::vec3& getPosition() const override {
