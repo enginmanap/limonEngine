@@ -48,9 +48,6 @@ private:
     std::vector<Camera*> cubeCameras;// There is only one, but to keep the interface we do it this way
     LightTypes lightType;
     bool frustumChanged = true;
-    OptionsUtil::Options::Option<std::vector<long>> cascadeStaggerIntervalListOption;
-    OptionsUtil::Options::Option<std::vector<long>> cascadeStaggerOffsetListOption;
-    long frameCounter = 0;
 
     // Transformation used purely for the attachment hierarchy.
     // Its translate is kept in sync with position.
@@ -58,32 +55,10 @@ private:
 
     void updateLightView(const Camera* playerCamera) {
         frustumChanged = true;
-
-        std::vector<long> intervalOptions = cascadeStaggerIntervalListOption.get();
-        std::vector<long> offsetOptions = cascadeStaggerOffsetListOption.get();
-        int i = 0;
         for(Camera *directionalCamera : directionalCameras) {
-            bool shouldUpdate = false;
-            if (i == 0) {
-                shouldUpdate = true;
-            } else {
-                long interval = intervalOptions[i - 1];
-                long offset = offsetOptions[i - 1];
-                if (frameCounter % interval == offset) {
-                    shouldUpdate = true;
-                }
-            }
-
-            if (shouldUpdate) {
-                static_cast<OrthographicCamera*>(directionalCamera)->getCameraMatrix();
-                static_cast<OrthographicCamera*>(directionalCamera)->recalculateView(playerCamera);
-            } else {
-                directionalCamera->clearDirty();
-            }
-            i++;
+            static_cast<OrthographicCamera*>(directionalCamera)->getCameraMatrix();
+            static_cast<OrthographicCamera*>(directionalCamera)->recalculateView(playerCamera);
         }
-
-        frameCounter++;
     }
 
 public:
@@ -103,10 +78,6 @@ public:
             this->position = glm::normalize(position);
             const OptionsUtil::Options::Option<long> cascadeCountOption = graphicsWrapper->getOptions()->getOption<long>(HASH("shadow_cascadeCount"));
             long cascadeCount = cascadeCountOption.getOrDefault(4L);
-            cascadeStaggerIntervalListOption = graphicsWrapper->getOptions()->getOption<std::vector<long>>(HASH("shadow_cascadeStaggerIntervals"));
-            assert(cascadeStaggerIntervalListOption.isUsable());
-            cascadeStaggerOffsetListOption = graphicsWrapper->getOptions()->getOption<std::vector<long>>(HASH("shadow_cascadeStaggerOffsets"));
-            assert(cascadeStaggerOffsetListOption.isUsable());
 
             for(int i = 0; i < cascadeCount; i++) {
                 directionalCameras.emplace_back(new OrthographicCamera(this->Light::getName() + " camera", graphicsWrapper->getOptions(), i, this));

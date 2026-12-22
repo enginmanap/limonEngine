@@ -6,6 +6,8 @@
 #define LIMONENGINE_BUILTINRENDERMETHODS_HPP
 
 #include <iostream>
+#include <algorithm>
+#include <vector>
 #include <limonAPI/Graphics/RenderMethodInterface.h>
 #include "PipelineRenderContext.h"
 #include "../Camera/Camera.h"
@@ -42,8 +44,8 @@ public:
     uint32_t getPriority() const override { return 5; }
 
     bool wouldRender(const PipelineRenderContext &context) const {
-        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
-            const RenderList* renderList = context.getCameraEntry(entryIndex).renderList;
+        for (uint32_t cameraIndex = 0; cameraIndex < context.getCameraCount(); ++cameraIndex) {
+            const RenderList* renderList = context.getCameraEntry(cameraIndex).renderList;
             if (renderList != nullptr && !renderList->isEmpty()) {
                 return true;
             }
@@ -52,8 +54,8 @@ public:
     }
 
     void render(GraphicsProgram* program, const PipelineRenderContext &context) {
-        for (uint32_t renderListIndex = 0; renderListIndex < context.getRenderListCount(); ++renderListIndex) {
-            RenderListInternals::RenderListAccess* renderList = context.getRenderList(renderListIndex);
+        for (uint32_t cameraIndex = 0; cameraIndex < context.getRenderListCount(); ++cameraIndex) {
+            RenderListInternals::RenderListAccess* renderList = context.getRenderList(cameraIndex);
             if (renderList == nullptr) {
                 continue;
             }
@@ -70,22 +72,57 @@ public:
     }
 };
 
+//the stagger is this method's: cascade 0 on every tick, the others on their turn
 class DirectionalShadows final : public BuiltInRenderMethod<DirectionalShadows> {
     OptionsUtil::Options::Option<long> cascadeCountOption;
+    OptionsUtil::Options::Option<std::vector<long>> staggerIntervalsOption;
+    OptionsUtil::Options::Option<std::vector<long>> staggerOffsetsOption;
+    std::vector<long> staggerIntervals;
+    std::vector<long> staggerOffsets;
+
+    bool shouldDraw(const PipelineRenderContext &context, uint32_t cameraIndex) const {
+        if ((long)context.getLightLayer(cameraIndex) >= cascadeCountOption.get()) {//the light made its cameras with the count it had then
+            return false;
+        }
+        return context.isDrawPending(cameraIndex) || !context.shouldClearOwnLayers();
+    }
+
 public:
     static constexpr const char* NAME = "All directional shadows";
     DirectionalShadows(GraphicsInterface* graphicsInterface, LimonAPI* limonAPI) : BuiltInRenderMethod(graphicsInterface, limonAPI),
-            cascadeCountOption(graphicsInterface->getOptions()->getOption<long>(HASH("shadow_cascadeCount"))) {}
+            cascadeCountOption(graphicsInterface->getOptions()->getOption<long>(HASH("shadow_cascadeCount"))),
+            staggerIntervalsOption(graphicsInterface->getOptions()->getOption<std::vector<long>>(HASH("shadow_cascadeStaggerIntervals"))),
+            staggerOffsetsOption(graphicsInterface->getOptions()->getOption<std::vector<long>>(HASH("shadow_cascadeStaggerOffsets"))) {}
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 2; }
     bool canClearOwnLayers() const override { return true; }
 
+    bool needsCulling(const RenderContext &context, uint32_t cameraIndex) override {
+        if (cameraIndex == 0) {//read once per request, the options can change in between
+            staggerIntervals = staggerIntervalsOption.isUsable() ? staggerIntervalsOption.get() : std::vector<long>();
+            staggerOffsets = staggerOffsetsOption.isUsable() ? staggerOffsetsOption.get() : std::vector<long>();
+        }
+        if (!context.shouldClearOwnLayers()) {
+            return true;//the stage clears every cascade every frame, a skipped one would lose its depth
+        }
+        const int64_t ticksSinceDrawn = context.getTicksSinceDrawn(cameraIndex);
+        const uint32_t cascadeIndex = context.getLightLayer(cameraIndex);
+        if (ticksSinceDrawn == -1 || cascadeIndex == 0) {
+            return true;
+        }
+        if (cascadeIndex - 1 >= staggerIntervals.size() || cascadeIndex - 1 >= staggerOffsets.size() || staggerIntervals[cascadeIndex - 1] <= 0) {
+            return true;//no stagger set for it
+        }
+        //a frame can cover more than one tick, a turn that came in any of them counts
+        const int64_t interval = staggerIntervals[cascadeIndex - 1];
+        const int64_t ticksSinceTurn = (((int64_t)context.getTick() - staggerOffsets[cascadeIndex - 1]) % interval + interval) % interval;//% keeps the sign, early ticks are below the offset
+        return ticksSinceTurn < ticksSinceDrawn;
+    }
+
     //a cascade without casters still counts, it has to be cleared
     bool wouldRender(const PipelineRenderContext &context) const {
-        long cascadeCount = cascadeCountOption.get();
-        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
-            const PipelineRenderContext::CameraEntry& cameraEntry = context.getCameraEntry(entryIndex);
-            if ((long)cameraEntry.lightLayer < cascadeCount && cameraEntry.camera->isDirty()) {
+        for (uint32_t cameraIndex = 0; cameraIndex < context.getCameraCount(); ++cameraIndex) {
+            if (shouldDraw(context, cameraIndex)) {
                 return true;
             }
         }
@@ -93,25 +130,20 @@ public:
     }
 
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        long cascadeCount = cascadeCountOption.get();
         int32_t directionalLightIndex = -1;
-        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
-            const PipelineRenderContext::CameraEntry& cameraEntry = context.getCameraEntry(entryIndex);
+        for (uint32_t cameraIndex = 0; cameraIndex < context.getCameraCount(); ++cameraIndex) {
             if (directionalLightIndex == -1) {
-                directionalLightIndex = cameraEntry.lightIndex;
-            } else if (cameraEntry.lightIndex != directionalLightIndex) {//entries come light by light, the first light's cascades are done
+                directionalLightIndex = context.getLightIndex(cameraIndex);
+            } else if (context.getLightIndex(cameraIndex) != directionalLightIndex) {//cameras come light by light, the first light's cascades are done
                 std::cerr << "only one directional light is supported since CSM, this will not work correctly" << std::endl;
                 break;
             }
-            if ((long)cameraEntry.lightLayer >= cascadeCount) {//the light made its cameras with the count it had then
+            if (!shouldDraw(context, cameraIndex)) {
                 continue;
             }
-            if (!cameraEntry.camera->isDirty()) {//a cascade skipped by the stagger keeps its layer
-                continue;
-            }
-            context.clearOwnLayers(entryIndex);
-            context.attachOwnLayers(entryIndex);
-            context.drawLight(entryIndex);
+            context.clearOwnLayers(cameraIndex);
+            context.attachOwnLayers(cameraIndex);
+            context.drawLight(cameraIndex);
         }
     }
 };
@@ -124,24 +156,16 @@ public:
     uint32_t getPriority() const override { return 1; }
     bool canClearOwnLayers() const override { return true; }
 
-    //a light without casters still counts, it has to be cleared
+    //every active light is drawn every frame, one without casters still has to be cleared
     bool wouldRender(const PipelineRenderContext &context) const {
-        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
-            if (context.getCameraEntry(entryIndex).camera->isDirty()) {
-                return true;
-            }
-        }
-        return false;
+        return context.getCameraCount() != 0;
     }
 
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
-        for (uint32_t entryIndex = 0; entryIndex < context.getCameraCount(); ++entryIndex) {
-            if (!context.getCameraEntry(entryIndex).camera->isDirty()) {
-                continue;
-            }
-            context.clearOwnLayers(entryIndex);
-            context.attachOwnLayers(entryIndex);
-            context.drawLight(entryIndex);
+        for (uint32_t cameraIndex = 0; cameraIndex < context.getCameraCount(); ++cameraIndex) {
+            context.clearOwnLayers(cameraIndex);
+            context.attachOwnLayers(cameraIndex);
+            context.drawLight(cameraIndex);
         }
     }
 };
@@ -152,6 +176,7 @@ public:
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return 10; }
+    bool needsCulling(const RenderContext &context [[gnu::unused]], uint32_t cameraIndex [[gnu::unused]]) override { return false; }//draws no list
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         context.drawFullScreenQuad();
     }
@@ -183,6 +208,7 @@ public:
     std::string getName() const override { return NAME; }
     uint32_t getPriority() const override { return WORLD_CONTENT_METHODS[static_cast<size_t>(CONTENT)].priority; }
     bool wouldRender(const PipelineRenderContext &context) const { return context.hasWorldContent(CONTENT); }
+    bool needsCulling(const RenderContext &context [[gnu::unused]], uint32_t cameraIndex [[gnu::unused]]) override { return false; }//draws no list
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         context.drawWorldContent(CONTENT);
     }

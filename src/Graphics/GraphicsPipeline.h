@@ -158,6 +158,7 @@ public:
     void setGraphicsWrapper(GraphicsInterface* gw) { graphicsWrapper = gw; }
 
     void render();
+    void markNeededCameras();//the culling request, sets draw pending on the cameras. Culling skips the rest
 
     void reActivateLastStage() {
         //if something injected some state changes (Like editor) this will be need

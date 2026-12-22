@@ -6,6 +6,7 @@
 
 #include "WorldRenderHolder.h"
 #include "GraphicsPipelineStage.h"
+#include "../Camera/Camera.h"
 #include "../Occlusion/RenderList.h"
 #include <iostream>
 
@@ -64,11 +65,29 @@ void PipelineRenderContext::attachWholeOutputs() const {
     singleLayersAttached = false;
 }
 
-void PipelineRenderContext::clearOwnLayers(uint32_t renderListIndex) const {
-    if (!clearsOwnLayers || stage == nullptr || renderListIndex >= usedEntryCount) {
+uint64_t PipelineRenderContext::getTick() const {
+    return worldRenderSource->getTick();
+}
+
+int64_t PipelineRenderContext::getTicksSinceDrawn(uint32_t cameraIndex) const {
+    if (cameraIndex >= usedEntryCount || !cameraEntries[cameraIndex].camera->wasDrawn()) {
+        return -1;
+    }
+    return (int64_t)(worldRenderSource->getTick() - cameraEntries[cameraIndex].camera->getDrawnTick());
+}
+
+bool PipelineRenderContext::isDrawPending(uint32_t cameraIndex) const {
+    if (cameraIndex >= usedEntryCount) {
+        return false;
+    }
+    return cameraEntries[cameraIndex].camera->isDrawPending();
+}
+
+void PipelineRenderContext::clearOwnLayers(uint32_t cameraIndex) const {
+    if (!clearsOwnLayers || stage == nullptr || cameraIndex >= usedEntryCount) {
         return;
     }
-    const CameraEntry &cameraEntry = cameraEntries[renderListIndex];
+    const CameraEntry &cameraEntry = cameraEntries[cameraIndex];
     for (const std::pair<const GraphicsInterface::FrameBufferAttachPoints, std::shared_ptr<Texture>> &output : stage->getOutputs()) {
         uint32_t ownLayerCount = getOwnLayerCount(cameraEntry, *output.second);
         if (ownLayerCount == 0) {
@@ -87,11 +106,11 @@ void PipelineRenderContext::clearOwnLayers(uint32_t renderListIndex) const {
     }
 }
 
-void PipelineRenderContext::attachOwnLayers(uint32_t renderListIndex) const {
-    if (stage == nullptr || renderListIndex >= usedEntryCount) {
+void PipelineRenderContext::attachOwnLayers(uint32_t cameraIndex) const {
+    if (stage == nullptr || cameraIndex >= usedEntryCount) {
         return;
     }
-    const CameraEntry &cameraEntry = cameraEntries[renderListIndex];
+    const CameraEntry &cameraEntry = cameraEntries[cameraIndex];
     bool anySingleLayer = false;
     for (const std::pair<const GraphicsInterface::FrameBufferAttachPoints, std::shared_ptr<Texture>> &output : stage->getOutputs()) {
         //a cube array stays layered, the geometry shader picks the face
@@ -109,25 +128,25 @@ uint32_t PipelineRenderContext::getRenderListCount() const {
     return usedEntryCount;
 }
 
-RenderListInternals::RenderListAccess* PipelineRenderContext::getRenderList(uint32_t renderListIndex) const {
-    if (renderListIndex >= usedEntryCount || cameraEntries[renderListIndex].renderList == nullptr) {
+RenderListInternals::RenderListAccess* PipelineRenderContext::getRenderList(uint32_t cameraIndex) const {
+    if (cameraIndex >= usedEntryCount || cameraEntries[cameraIndex].renderList == nullptr) {
         return nullptr;
     }
-    return &renderListAccesses[renderListIndex];
+    return &renderListAccesses[cameraIndex];
 }
 
-int32_t PipelineRenderContext::getLightIndex(uint32_t renderListIndex) const {
-    if (renderListIndex >= usedEntryCount) {
+int32_t PipelineRenderContext::getLightIndex(uint32_t cameraIndex) const {
+    if (cameraIndex >= usedEntryCount) {
         return -1;
     }
-    return cameraEntries[renderListIndex].lightIndex;
+    return cameraEntries[cameraIndex].lightIndex;
 }
 
-uint32_t PipelineRenderContext::getLightLayer(uint32_t renderListIndex) const {
-    if (renderListIndex >= usedEntryCount) {
+uint32_t PipelineRenderContext::getLightLayer(uint32_t cameraIndex) const {
+    if (cameraIndex >= usedEntryCount) {
         return 0;
     }
-    return cameraEntries[renderListIndex].lightLayer;
+    return cameraEntries[cameraIndex].lightLayer;
 }
 
 bool PipelineRenderContext::hasWorldContent(WorldContent content) const {

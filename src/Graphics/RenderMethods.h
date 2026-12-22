@@ -30,7 +30,7 @@ public:
         std::function<void(const std::shared_ptr<GraphicsProgram>&, const PipelineRenderContext&)> method;
         std::function<void(const std::shared_ptr<GraphicsProgram>&, const std::vector<LimonTypes::GenericParameter>&)> finalizer;
         std::shared_ptr<GraphicsProgram> glslProgram;
-        std::shared_ptr<const RenderMethodInterface> workSource;//nullptr for None, which never has work
+        std::shared_ptr<RenderMethodInterface> workSource;//nullptr for None, which never has work nor needs a camera
         std::vector<LimonTypes::GenericParameter> parameters;
         uint32_t priority{};
         bool clearsOwnLayers = false;
@@ -136,12 +136,16 @@ public:
             return canClearOwnLayers;
         }
 
-        void setWorkSource(const std::shared_ptr<const RenderMethodInterface> &workSource) {
+        void setWorkSource(const std::shared_ptr<RenderMethodInterface> &workSource) {
             this->workSource = workSource;
         }
 
         bool hasWork(const PipelineRenderContext &context) const {
             return workSource != nullptr && workSource->hasWork(context);
+        }
+
+        bool needsCulling(const PipelineRenderContext &context, uint32_t cameraIndex) {
+            return workSource != nullptr && workSource->needsCulling(context, cameraIndex);
         }
 
         void setCanClearOwnLayers(bool canClearOwnLayers) {
@@ -165,9 +169,9 @@ public:
     }
 
     //clear it after the call, a plugin may leave its walk open
-    PipelineRenderContext& fillRenderContextFor(const RenderMethod &renderMethod, GraphicsPipelineStage* stage) const {
+    PipelineRenderContext& fillRenderContextFor(const RenderMethod &renderMethod, GraphicsPipelineStage* stage, bool withLists) const {
         return worldRenderSource->fillRenderContext(renderMethod.getCameraName(), renderMethod.getRenderTags(), renderMethod.getRenderOrder(),
-                                                    renderMethod.isClearsOwnLayers(), renderMethod.getGlslProgram(), stage);
+                                                    renderMethod.isClearsOwnLayers(), renderMethod.getGlslProgram(), stage, withLists);
     }
 
     //the ones not in the registry

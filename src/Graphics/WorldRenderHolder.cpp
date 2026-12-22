@@ -36,7 +36,7 @@ const RenderList* WorldRenderHolder::findRenderListForTags(const std::unordered_
 
 PipelineRenderContext& WorldRenderHolder::fillRenderContext(const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder,
                                                             bool clearsOwnLayers, const std::shared_ptr<GraphicsProgram> &program,
-                                                            GraphicsPipelineStage* stage) {
+                                                            GraphicsPipelineStage* stage, bool withLists) {
     renderContext.clear();
     renderContext.setMethodSettings(cameraName, tags, renderOrder, clearsOwnLayers, program, stage);
     uint64_t hashedCameraTag = HashUtil::hashString(cameraName);
@@ -51,7 +51,7 @@ PipelineRenderContext& WorldRenderHolder::fillRenderContext(const std::string &c
                     continue;
                 }
                 std::unordered_map<Camera*, std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher>*>::const_iterator cullingResult = cullingResults.find(lightCameras[lightLayer]);
-                const RenderList* renderList = (tags.empty() || cullingResult == cullingResults.end()) ? nullptr : findRenderListForTags(*cullingResult->second, tags);
+                const RenderList* renderList = (!withLists || tags.empty() || cullingResult == cullingResults.end()) ? nullptr : findRenderListForTags(*cullingResult->second, tags);
                 renderContext.addCamera(lightCameras[lightLayer], renderList, light, lightCameras[lightLayer]->getLightSlot(), lightLayer);
             }
         }
@@ -62,10 +62,14 @@ PipelineRenderContext& WorldRenderHolder::fillRenderContext(const std::string &c
     }
     for (const std::pair<Camera *const, std::unordered_map<std::vector<uint64_t>, RenderList, VisibilityRequest::uint64_vector_hasher>*> &visibilityEntry: cullingResults) {
         if (visibilityEntry.first->hasTag(hashedCameraTag)) { //This is a request for this camera
-            renderContext.addCamera(visibilityEntry.first, findRenderListForTags(*visibilityEntry.second, tags), nullptr, -1, 0);
+            renderContext.addCamera(visibilityEntry.first, withLists ? findRenderListForTags(*visibilityEntry.second, tags) : nullptr, nullptr, -1, 0);
         }
     }
     return renderContext;
+}
+
+uint64_t WorldRenderHolder::getTick() const {
+    return world.tickCount;
 }
 
 void WorldRenderHolder::drawLight(const PipelineRenderContext::CameraEntry &cameraEntry, const std::shared_ptr<GraphicsProgram> &renderProgram) const {

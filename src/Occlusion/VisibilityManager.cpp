@@ -161,6 +161,9 @@ void VisibilityManager::fillVisibleObjectsUsingTags() {
         // require GIL
         size_t wokenThreadCount = 0;
         for (const auto &item: visibilityThreadPool) {
+            if (!item.first->camera->isDrawPending()) {
+                continue;//cleared above, so no method draws an old list of it
+            }
             item.first->cameraIsDirty = item.first->camera->isDirty();
             item.first->playerDead = world->currentPlayer->isDead();
             setPlayerPixel(item.first);
@@ -181,6 +184,9 @@ void VisibilityManager::fillVisibleObjectsUsingTags() {
     } else {
         // The start() method now handles the initial request creation.
         for (const auto &item: visibilityThreadPool) {
+            if (!item.first->camera->isDrawPending()) {
+                continue;
+            }
             item.first->playerPosition = world->currentPlayer->getPosition();
             item.first->playerDead = world->currentPlayer->isDead();
             setPlayerPixel(item.first);

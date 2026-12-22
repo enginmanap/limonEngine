@@ -119,9 +119,17 @@ public:
     //either, unless it is set to Force clear. Same context as renderFrame
     virtual bool hasWork(const RenderContext &context [[gnu::unused]]) const { return true; }
 
+    //asked before culling, once per camera of the method's tag, on frames with a tick and when a pipeline becomes current.
+    //The context has the cameras, no lists yet. A camera no method needs isn't culled and its lists stay empty.
+    //ATTENTION if you answer true for a light's camera, you have to draw it that frame, even with an empty list. Shaders get
+    //its new matrices before you draw, skip it and they read the old depth with them, the shadows shift. It also counts as
+    //drawn, getTicksSinceDrawn starts over. The default answers true for all, hasWork returning false skips the draw too
+    virtual bool needsCulling(const RenderContext &context [[gnu::unused]], uint32_t cameraIndex [[gnu::unused]]) { return true; }
+
     virtual bool initRender(GraphicsProgram *program[[gnu::unused]],
                             std::vector<LimonTypes::GenericParameter> parameters[[gnu::unused]]) { return true;};
 
+    //ATTENTION draw every light camera needsCulling answered true for, or its shadows shift. See needsCulling
     //Only read through limonAPI here. Removing objects or changing the pipeline while a render list iteration is open exits
     virtual void renderFrame(GraphicsProgram *program[[gnu::unused]], const RenderContext &context[[gnu::unused]]) {};
 

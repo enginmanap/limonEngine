@@ -86,9 +86,9 @@ public:
     }
 
     uint32_t getRenderListCount() const override;
-    RenderListInternals::RenderListAccess* getRenderList(uint32_t renderListIndex) const override;//the concrete type, so built-ins walk without virtual calls
-    int32_t getLightIndex(uint32_t renderListIndex) const override;
-    uint32_t getLightLayer(uint32_t renderListIndex) const override;
+    RenderListInternals::RenderListAccess* getRenderList(uint32_t cameraIndex) const override;//the concrete type, so built-ins walk without virtual calls
+    int32_t getLightIndex(uint32_t cameraIndex) const override;
+    uint32_t getLightLayer(uint32_t cameraIndex) const override;
 
     RenderOrder getRenderOrder() const override {
         return renderOrder;
@@ -98,8 +98,12 @@ public:
         return clearsOwnLayers;
     }
 
-    void clearOwnLayers(uint32_t renderListIndex) const override;
-    void attachOwnLayers(uint32_t renderListIndex) const override;
+    uint64_t getTick() const override;
+    int64_t getTicksSinceDrawn(uint32_t cameraIndex) const override;
+    bool isDrawPending(uint32_t cameraIndex) const override;
+
+    void clearOwnLayers(uint32_t cameraIndex) const override;
+    void attachOwnLayers(uint32_t cameraIndex) const override;
 
     bool hasWorldContent(WorldContent content) const override;
     void drawWorldContent(WorldContent content) const override;

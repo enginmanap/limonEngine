@@ -26,6 +26,21 @@ void GraphicsPipeline::initialize() {
     }
 }
 
+void GraphicsPipeline::markNeededCameras() {
+    PROFILE_VISIBILITY("GraphicsPipeline::markNeededCameras");
+    for(auto& stageInfo:pipelineStages) {
+        for(auto& renderMethod:stageInfo.renderMethods) {
+            PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod, stageInfo.stage.get(), false);
+            for (uint32_t cameraIndex = 0; cameraIndex < context.getCameraCount(); ++cameraIndex) {
+                if (renderMethod.needsCulling(context, cameraIndex)) {
+                    context.getCameraEntry(cameraIndex).camera->setDrawPending(true);//never set to false here, one still pending from a request no frame followed has to be culled again
+                }
+            }
+            context.clear();
+        }
+    }
+}
+
 void GraphicsPipeline::activateStage(StageInfo &stageInfo, RenderProfileScope &stageScope) {
     lastStageInfo = &stageInfo;//previews reactivate it, so only a stage that ran
     stageScope.beginStage(*stageInfo.stage, stageInfo.clear);
@@ -43,7 +58,7 @@ void GraphicsPipeline::render() {
             isActivated = true;
         }
         for(auto& renderMethod:stageInfo.renderMethods) {
-            PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod, stageInfo.stage.get());
+            PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod, stageInfo.stage.get(), true);
             if (!renderMethod.hasWork(context)) {
                 context.clear();
                 continue;

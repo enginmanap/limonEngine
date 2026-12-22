@@ -34,7 +34,10 @@ public:
     WorldRenderHolder& operator=(const WorldRenderHolder&) = delete;
 
     PipelineRenderContext& fillRenderContext(const std::string &cameraName, const std::vector<HashUtil::HashedString> &tags, RenderOrder renderOrder,
-                                             bool clearsOwnLayers, const std::shared_ptr<GraphicsProgram> &program, GraphicsPipelineStage* stage);
+                                             bool clearsOwnLayers, const std::shared_ptr<GraphicsProgram> &program, GraphicsPipelineStage* stage,
+                                             bool withLists);//without, for the culling request: the cameras are known, their lists aren't culled yet
+
+    uint64_t getTick() const;
 
     void drawLight(const PipelineRenderContext::CameraEntry &cameraEntry, const std::shared_ptr<GraphicsProgram> &renderProgram) const;
     bool hasWorldContent(WorldContent content) const;

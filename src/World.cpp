@@ -466,12 +466,15 @@ void World::prepareFrame() {
         PROFILE_VISIBILITY("World::prepareFrame::stepLights");
         for (size_t j = 0; j < activeLights.size(); ++j) {
             activeLights[j]->step(gameTime, playerCamera);
-            //the light block goes up before the draws, so this can't wait for them
-            for (Camera* camera : activeLights[j]->getCameras()) {
-                const bool willBeDrawn = camera->isDirty();//the shadow methods draw the dirty ones, a cascade off its turn is clean
-                if (willBeDrawn || !camera->wasDrawn()) {//never drawn has no depth to match yet, a pipeline without shadows still lights with these
-                    camera->updateShaderView(tickCount, willBeDrawn);
-                }
+        }
+    }
+    renderPipeline->markNeededCameras();
+    //the light block goes up before the draws, so this can't wait for them
+    playerCamera->updateShaderView(tickCount, playerCamera->isDrawPending());
+    for (Light* light : activeLights) {
+        for (Camera* camera : light->getCameras()) {
+            if (camera->isDrawPending() || !camera->wasDrawn()) {//never drawn has no depth to match yet, a pipeline without shadows still lights with these
+                camera->updateShaderView(tickCount, camera->isDrawPending());
             }
         }
     }
@@ -921,6 +924,13 @@ void World::render() {
     PROFILE_RENDERING("World::render");
     const std::shared_ptr<GraphicsPipeline> renderingPipeline = renderPipeline;//the editor's Revert replaces it from inside this render
     renderingPipeline->render();
+    //after the whole pipeline, not at the draw: more than one method can draw the same camera
+    playerCamera->setDrawPending(false);
+    for (Light* light : activeLights) {
+        for (Camera* camera : light->getCameras()) {
+            camera->setDrawPending(false);
+        }
+    }
 }
 
 /**
@@ -1446,6 +1456,7 @@ void World::afterLoadFinished() {
     }
     alHelper->setDistanceModel(soundDistanceModel);
     tagSystem.pipelineChanged(*renderPipeline);
+    renderPipeline->markNeededCameras();//the refill below culls on the spot
     visibilityManager->onPipelineChange();
     for (size_t i = 0; i < onLoadActions.size(); ++i) {
         if(onLoadActions[i]->action == nullptr) {
@@ -1629,6 +1640,7 @@ void World::makePipelineCurrent(const std::shared_ptr<GraphicsPipeline> &pipelin
     }
     renderPipeline = pipeline;
     renderPipeline->initialize();
+    playerCamera->resetDrawn();
     for (Light* light : activeLights) {
         for (Camera* camera : light->getCameras()) {
             camera->resetDrawn();//its layers are the old pipeline's
@@ -1640,6 +1652,7 @@ void World::activateRenderPipeline(const std::shared_ptr<GraphicsPipeline> &pipe
     makePipelineCurrent(pipeline);
     setupRenderForPipeline();
     tagSystem.pipelineChanged(*pipeline);
+    renderPipeline->markNeededCameras();//the refill below culls on the spot
     visibilityManager->onPipelineChange();
     editor->extractPipelineStages(*pipeline);
 }

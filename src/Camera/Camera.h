@@ -24,6 +24,7 @@ class Camera {
     int32_t lightSlot = -1;//index in the light block, its layers follow from it. -1 for inactive lights and the player
     uint64_t drawnTick = 0;
     bool drawn = false;
+    bool drawPending = false;
 
 protected:
     std::string name;
@@ -289,8 +290,18 @@ public:
         return drawnTick;
     }
 
+    //needed by a render method: culled for this frame and drawn in it
+    bool isDrawPending() const {
+        return drawPending;
+    }
+
+    void setDrawPending(bool drawPending) {
+        this->drawPending = drawPending;
+    }
+
     void resetDrawn() {
         drawn = false;
+        drawPending = false;
     }
 
 };
