@@ -83,29 +83,6 @@ bool PipelineRenderContext::isDrawPending(uint32_t cameraIndex) const {
     return cameraEntries[cameraIndex].camera->isDrawPending();
 }
 
-void PipelineRenderContext::clearOwnLayers(uint32_t cameraIndex) const {
-    if (!clearsOwnLayers || stage == nullptr || cameraIndex >= usedEntryCount) {
-        return;
-    }
-    const CameraEntry &cameraEntry = cameraEntries[cameraIndex];
-    for (const std::pair<const GraphicsInterface::FrameBufferAttachPoints, std::shared_ptr<Texture>> &output : stage->getOutputs()) {
-        uint32_t ownLayerCount = getOwnLayerCount(cameraEntry, *output.second);
-        if (ownLayerCount == 0) {
-            if (singleLayersAttached) {
-                stage->attachOutputLayer(output.first, output.second, -1);
-            }
-            stage->clearAttachment(output.first);
-            continue;
-        }
-        //a clear on a layered attachment hits every layer, so one layer at a time
-        for (uint32_t faceIndex = 0; faceIndex < ownLayerCount; ++faceIndex) {
-            stage->attachOutputLayer(output.first, output.second, getOwnLayer(cameraEntry, *output.second, faceIndex));
-            stage->clearAttachment(output.first);
-        }
-        singleLayersAttached = true;
-    }
-}
-
 void PipelineRenderContext::attachOwnLayers(uint32_t cameraIndex) const {
     if (stage == nullptr || cameraIndex >= usedEntryCount) {
         return;
@@ -113,12 +90,24 @@ void PipelineRenderContext::attachOwnLayers(uint32_t cameraIndex) const {
     const CameraEntry &cameraEntry = cameraEntries[cameraIndex];
     bool anySingleLayer = false;
     for (const std::pair<const GraphicsInterface::FrameBufferAttachPoints, std::shared_ptr<Texture>> &output : stage->getOutputs()) {
-        //a cube array stays layered, the geometry shader picks the face
-        if (getOwnLayerCount(cameraEntry, *output.second) == 1) {
+        const uint32_t ownLayerCount = getOwnLayerCount(cameraEntry, *output.second);
+        if (clearsOwnLayers && ownLayerCount > 1) {
+            //a clear on a layered attachment hits every layer, so one face at a time, then all of it for the geometry shader to pick the face
+            for (uint32_t faceIndex = 0; faceIndex < ownLayerCount; ++faceIndex) {
+                stage->attachOutputLayer(output.first, output.second, getOwnLayer(cameraEntry, *output.second, faceIndex));
+                stage->clearAttachment(output.first);
+            }
+            stage->attachOutputLayer(output.first, output.second, -1);
+            continue;
+        }
+        if (ownLayerCount == 1) {
             stage->attachOutputLayer(output.first, output.second, getOwnLayer(cameraEntry, *output.second, 0));
             anySingleLayer = true;
         } else if (singleLayersAttached) {
             stage->attachOutputLayer(output.first, output.second, -1);
+        }
+        if (clearsOwnLayers) {
+            stage->clearAttachment(output.first);
         }
     }
     singleLayersAttached = anySingleLayer;

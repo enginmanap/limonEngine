@@ -141,7 +141,6 @@ public:
             if (!shouldDraw(context, cameraIndex)) {
                 continue;
             }
-            context.clearOwnLayers(cameraIndex);
             context.attachOwnLayers(cameraIndex);
             context.drawLight(cameraIndex);
         }
@@ -163,7 +162,6 @@ public:
 
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         for (uint32_t cameraIndex = 0; cameraIndex < context.getCameraCount(); ++cameraIndex) {
-            context.clearOwnLayers(cameraIndex);
             context.attachOwnLayers(cameraIndex);
             context.drawLight(cameraIndex);
         }

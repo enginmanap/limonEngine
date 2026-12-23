@@ -102,7 +102,6 @@ public:
     int64_t getTicksSinceDrawn(uint32_t cameraIndex) const override;
     bool isDrawPending(uint32_t cameraIndex) const override;
 
-    void clearOwnLayers(uint32_t cameraIndex) const override;
     void attachOwnLayers(uint32_t cameraIndex) const override;
 
     bool hasWorldContent(WorldContent content) const override;

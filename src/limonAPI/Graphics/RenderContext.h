@@ -27,10 +27,9 @@ public:
     virtual int64_t getTicksSinceDrawn(uint32_t cameraIndex) const = 0;
     //a method needed it, so it is culled and its shader data written for this frame. false on frames without a tick, its layers are already drawn
     virtual bool isDrawPending(uint32_t cameraIndex) const = 0;
-    virtual bool shouldClearOwnLayers() const = 0;//the node is set to Method clears. nothing clears for the method, it has to do it itself
-    //the layers a camera owns: its cascade of a 2D array, its 6 faces of a cube array, all of every other output.
-    //clearOwnLayers does nothing unless shouldClearOwnLayers, and changes the attachments, call attachOwnLayers after it and before drawing
-    virtual void clearOwnLayers(uint32_t cameraIndex) const = 0;
+    virtual bool shouldClearOwnLayers() const = 0;//the node is set to Method clears. The stage doesn't clear, attachOwnLayers does
+    //call it before drawing a camera, even one with an empty list. Attaches the layers the camera owns: its cascade of a 2D array,
+    //its 6 faces of a cube array, all of every other output. Clears them if shouldClearOwnLayers, so once per camera
     virtual void attachOwnLayers(uint32_t cameraIndex) const = 0;
 
     virtual bool hasWorldContent(WorldContent content) const = 0;

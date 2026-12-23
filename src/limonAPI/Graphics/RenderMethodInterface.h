@@ -112,7 +112,7 @@ public:
     // Used for render ordering within a stage, lower value runs earlier. Override to interleave with other methods in the same stage.
     virtual uint32_t getPriority() const { return 999; }
 
-    //true only if renderFrame calls RenderContext::clearOwnLayers, a node set to Method clears is refused otherwise
+    //true only if renderFrame calls RenderContext::attachOwnLayers, a node set to Method clears is refused otherwise
     virtual bool canClearOwnLayers() const = 0;
 
     //asked every frame before renderFrame, false skips the call. If no method of a stage has work, the stage isn't activated
