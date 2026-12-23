@@ -29,7 +29,7 @@ void TagSystem::addDerivedTags(std::vector<TagEdit> &tags, bool animated, bool a
     if (!animated && !transparent && !ambient) {
         TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_BASIC);
     }
-    if (ambient) {
+    if (ambient && !transparent) {//the ambient stages have no alpha test, they would draw it solid
         TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_AMBIENT);
     }
 }
@@ -284,6 +284,9 @@ void TagSystem::addModelLevelDerivedTags(const Model &model, std::vector<TagEdit
         hasEditedMesh = true;
         std::vector<TagEdit> meshTags;
         addDerivedTags(meshTags, animated, material.hasAmbientMap(), meshTransparent);
+        if (material.hasAmbientMap()) {
+            TagEdits::addUnique(meshTags, HardCodedTags::OBJECT_MODEL_AMBIENT);//transparent ones had it too when these were saved
+        }
         TagEdits::apply(material.getTagEdits(), meshTags);
         for (const TagEdit &meshTag : meshTags) {
             TagEdits::addUnique(derivedTags, meshTag.text, meshTag.hash);
@@ -291,6 +294,9 @@ void TagSystem::addModelLevelDerivedTags(const Model &model, std::vector<TagEdit
     }
     if (hasUntouchedMesh || !hasEditedMesh) {
         addDerivedTags(derivedTags, animated, untouchedAmbient, untouchedTransparent);
+        if (untouchedAmbient) {
+            TagEdits::addUnique(derivedTags, HardCodedTags::OBJECT_MODEL_AMBIENT);
+        }
     }
     TagEdits::addUnique(derivedTags, model.getMass() > 0 ? HardCodedTags::OBJECT_MODEL_PHYSICAL : HardCodedTags::OBJECT_MODEL_STATIC);
 }
