@@ -1309,6 +1309,12 @@
                             <AttachPoint>NONE</AttachPoint>
                             <TextureName>ScreenDepth</TextureName>
                         </OutputInfo>
+                        <OutputInfo>
+                            <Connection>3</Connection>
+                            <Name>Ignored</Name>
+                            <AttachPoint>NONE</AttachPoint>
+                            <TextureName>Ignored</TextureName>
+                        </OutputInfo>
                     </OutputTextures>
                     <ProgramInfo>
                         <VertexShaderName>./Engine/Shaders/SkyCube/vertex.glsl</VertexShaderName>

@@ -1607,7 +1607,7 @@
                             <Y>74.000000</Y>
                         </Position>
                         <Inputs>
-                            <Input ConnectionID="4" NodeId="26">occlusionAndDepth</Input>
+                            <Input ConnectionID="4" NodeId="26">occlusion</Input>
                         </Inputs>
                         <Outputs/>
                     </Connection>
@@ -1795,6 +1795,12 @@
                             <Name>Depth</Name>
                             <AttachPoint>NONE</AttachPoint>
                             <TextureName>ScreenDepth</TextureName>
+                        </OutputInfo>
+                        <OutputInfo>
+                            <Connection>3</Connection>
+                            <Name>Ignored</Name>
+                            <AttachPoint>NONE</AttachPoint>
+                            <TextureName>Ignored</TextureName>
                         </OutputInfo>
                     </OutputTextures>
                     <ProgramInfo>

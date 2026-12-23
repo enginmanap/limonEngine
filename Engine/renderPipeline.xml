@@ -1174,9 +1174,9 @@
                         </OutputInfo>
                         <OutputInfo>
                             <Connection>3</Connection>
-                            <Name>normalOutput</Name>
+                            <Name>Ignored</Name>
                             <AttachPoint>NONE</AttachPoint>
-                            <TextureName>gNormalBuffer</TextureName>
+                            <TextureName>Ignored</TextureName>
                         </OutputInfo>
                     </OutputTextures>
                     <ProgramInfo>
@@ -1332,7 +1332,7 @@
                             <Y>42.000000</Y>
                         </Position>
                         <Inputs>
-                            <Input ConnectionID="4" NodeId="16">occlusionAndDepth</Input>
+                            <Input ConnectionID="4" NodeId="16">occlusion</Input>
                         </Inputs>
                         <Outputs/>
                     </Connection>
@@ -1572,7 +1572,7 @@
                     </Connection>
                     <Connection>
                         <ID>4</ID>
-                        <Name>occlusion</Name>
+                        <Name>occlusionAndDepth</Name>
                         <Type>Texture</Type>
                         <Direction>Output</Direction>
                         <CombineInputs>True</CombineInputs>
