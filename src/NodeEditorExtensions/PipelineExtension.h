@@ -10,6 +10,7 @@
 #include "limonAPI/Graphics/GraphicsInterface.h"
 #include "Graphics/GraphicsPipeline.h"
 #include "Editor/ImGuiRequest.h"
+#include "OrderCorrectionRules/SkyAfterOpaqueBeforeBlendRule.h"
 
 #include <vector>
 
@@ -44,6 +45,9 @@ private:
     RenderMethods renderMethods;
 
     std::vector<std::pair<std::set<const Node*>, std::shared_ptr<GraphicsPipeline::StageInfo>>> orderedStages; // used to keep the node order for stage so we can show it to the user
+
+    static inline const SkyAfterOpaqueBeforeBlendRule skyRule;
+    static inline const std::vector<const OrderCorrectionRule*> orderCorrectionRules = {&skyRule};//new rules are added here, they run in this order
     std::shared_ptr<GraphicsPipeline> builtPipeline = nullptr;
     bool nodeGraphValid = true; //if there are nodes that are unknown, then we can't build.
     bool linearColorOutput = false;//goes to the built pipeline, GraphicsPipeline::isLinearColorOutput
@@ -194,6 +198,8 @@ public:
     void recursiveUpdatePriorityForDependents(std::vector<std::pair<std::set<const Node *>, std::set<const Node *>>> &dependencyGroups,
                                                 std::map<std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node *>> &builtStages,
                                                 const std::pair<const std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node *>> &builtStageInfo) const;
+    static bool hasToRunBefore(const GraphicsPipeline::StageInfo &first, const GraphicsPipeline::StageInfo &second);
+    static bool keepsDependencies(const OrderCorrectionRule::OrderedStages &before, const OrderCorrectionRule::OrderedStages &after);
     void ruleBasedOrderCorrection(std::vector<std::pair<std::set<const Node*>, std::shared_ptr<GraphicsPipeline::StageInfo>>> &orderedStages);
 };
 

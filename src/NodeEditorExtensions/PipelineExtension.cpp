@@ -16,7 +16,6 @@
 #include "PipelineStageExtension.h"
 #include "limonAPI/Graphics/GraphicsProgram.h"
 #include "Material.h"
-#include "OrderCorrectionRules/SkyShouldRenderBeforeBlendRule.h"
 #include "Utils/StringUtils.hpp"
 
 
@@ -450,9 +449,68 @@ void PipelineExtension::drawTextureSettings() {
     ImGui::EndPopup();
 }
 
+//nothing wires two stages that draw to the same target, or a second writer of a texture to its reader
+bool PipelineExtension::hasToRunBefore(const GraphicsPipeline::StageInfo &first, const GraphicsPipeline::StageInfo &second) {
+    if (first.clearsTarget() && !second.clearsTarget() && first.sharesTargetWith(second)) {
+        return true;//it would wipe what the second one draws
+    }
+    for (const std::pair<const GraphicsInterface::FrameBufferAttachPoints, std::shared_ptr<Texture>> &output : first.stage->getOutputs()) {
+        for (const std::pair<const std::string, std::shared_ptr<Texture>> &input : second.stage->getNamedInputs()) {
+            if (input.second == output.second) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+//checks only the pairs the rule flipped, the wires can already disagree with hasToRunBefore for the others
+bool PipelineExtension::keepsDependencies(const OrderCorrectionRule::OrderedStages &before, const OrderCorrectionRule::OrderedStages &after) {
+    if (before.size() != after.size()) {
+        return false;
+    }
+    for (size_t firstIndex = 0; firstIndex < after.size(); ++firstIndex) {
+        for (size_t secondIndex = firstIndex + 1; secondIndex < after.size(); ++secondIndex) {
+            const std::shared_ptr<GraphicsPipeline::StageInfo> &first = after[firstIndex].second;
+            const std::shared_ptr<GraphicsPipeline::StageInfo> &second = after[secondIndex].second;
+            bool flipped = false;
+            for (const std::pair<std::set<const Node*>, std::shared_ptr<GraphicsPipeline::StageInfo>> &stage : before) {
+                if (stage.second == first || stage.second == second) {
+                    flipped = stage.second == second;
+                    break;
+                }
+            }
+            if (!flipped) {
+                continue;
+            }
+            if (hasToRunBefore(*second, *first)) {
+                return false;
+            }
+            for (const Node* node : after[firstIndex].first) {
+                for (const Connection* input : node->getInputConnections()) {
+                    for (const Node* inputNode : input->getConnectedNodes()) {
+                        if (after[secondIndex].first.find(inputNode) != after[secondIndex].first.end()) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
 void PipelineExtension::ruleBasedOrderCorrection(std::vector<std::pair<std::set<const Node *>, std::shared_ptr<GraphicsPipeline::StageInfo>>> &orderedStages) {
     // Post-processing pass to adjust render order after priority-based ordering
-    SkyShouldRenderBeforeBlendRule::apply(orderedStages);
+    for (const OrderCorrectionRule* rule : orderCorrectionRules) {
+        OrderCorrectionRule::OrderedStages correctedStages = orderedStages;
+        rule->apply(correctedStages);
+        if (keepsDependencies(orderedStages, correctedStages)) {
+            orderedStages = correctedStages;
+        } else {
+            std::cerr << "Order rule [" << rule->getName() << "] would break a dependency between stages, it is not applied." << std::endl;
+        }
+    }
 }
 
 bool PipelineExtension::depthFirstSearchForCycle(const Node *currentNode, std::set<const Node*> &visitedNodes, std::set<const Node*> &recursionStack) {
@@ -624,8 +682,18 @@ bool PipelineExtension::buildRenderPipelineStages(const std::vector<const Node *
                 }
                 //now we need to insert this new stage in order of its priority, after the last dependency index
                 bool inserted = false;
-                size_t itStart = dependencyFound ? maxDependencyIndex + 1 : 0;
-                size_t itEnd = minDependentIndex == 999 ? orderedStages.size() : minDependentIndex;
+                const size_t wiredStart = dependencyFound ? maxDependencyIndex + 1 : 0;
+                const size_t wiredEnd = minDependentIndex == 999 ? orderedStages.size() : minDependentIndex;
+                size_t itStart = wiredStart;
+                size_t itEnd = wiredEnd;
+                for (size_t i = 0; i < orderedStages.size(); ++i) {//the wires win if they disagree
+                    if (i < wiredEnd && hasToRunBefore(*orderedStages[i].second, *builtStageInfo.first)) {
+                        itStart = std::max(itStart, i + 1);
+                    }
+                    if (i >= wiredStart && i < itEnd && hasToRunBefore(*builtStageInfo.first, *orderedStages[i].second)) {
+                        itEnd = i;
+                    }
+                }
                 for (size_t i = itStart; i < itEnd; ++i) {
                     uint32_t minPriorityOfStage = 999;
                     minPriorityOfStage = std::min(orderedStages[i].second->getHighestPriority(), minPriorityOfStage);
@@ -644,10 +712,10 @@ bool PipelineExtension::buildRenderPipelineStages(const std::vector<const Node *
         } else {
             return false;
         }//error message provided by recursive
-        
+
         // Apply post-processing corrections to render order
         ruleBasedOrderCorrection(orderedStages);
-        
+
         return true;
     }
 }
@@ -780,6 +848,15 @@ bool PipelineExtension::canBeJoined(const std::set<const Node*>& existingNodes, 
         //stage extension not found, can't take the chance. fail
         std::cerr << "Failed to join because current node have no extension " << std::endl;
         return false;
+    }
+    for (const OrderCorrectionRule* rule : orderCorrectionRules) {
+        for (const Node* existingNode : existingNodes) {
+            const PipelineStageExtension* existingExtension = dynamic_cast<const PipelineStageExtension*>(existingNode->getExtension());
+            if (existingExtension != nullptr && !rule->canShareStage(existingExtension->getMethodName(), currentStageExtension->getMethodName())) {
+                std::cerr << "Failed to join because order rule [" << rule->getName() << "] keeps current node apart from existing set " << existingNodeName << std::endl;
+                return false;
+            }
+        }
     }
     std::shared_ptr<Texture> newDepthMap;
 

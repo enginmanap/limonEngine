@@ -3151,39 +3151,6 @@
             <StageInformation>
                 <RenderMethods>
                     <Method>
-                        <Name>Render Sky</Name>
-                        <Index>0</Index>
-                        <ClearsOwnLayers>False</ClearsOwnLayers>
-                        <GraphicsProgram>
-                            <VertexShader>./Engine/Shaders/SkyCube/vertex.glsl</VertexShader>
-                            <GeometryShader></GeometryShader>
-                            <FragmentShader>./Engine/Shaders/SkyCube/fragment.glsl</FragmentShader>
-                                                </GraphicsProgram>
-                    </Method>
-                </RenderMethods>
-                <Clear>False</Clear>
-                <GraphicsPipelineStage>
-                    <DefaultRenderHeight>1080</DefaultRenderHeight>
-                    <DefaultRenderWidth>1920</DefaultRenderWidth>
-                    <RenderHeightOption>display_height</RenderHeightOption>
-                    <RenderWidthOption>display_width</RenderWidthOption>
-                    <BlendEnabled>False</BlendEnabled>
-                    <ColorAttachment>True</ColorAttachment>
-                    <DepthAttachment>True</DepthAttachment>
-                    <DepthTestEnabled>True</DepthTestEnabled>
-                    <DepthWriteEnabled>True</DepthWriteEnabled>
-                    <ScissorEnabled>False</ScissorEnabled>
-                    <ToScreen>True</ToScreen>
-                    <CameraTags>player_camera</CameraTags>
-                    <ObjectTags></ObjectTags>
-                    <CullMode>BACK</CullMode>
-                    <Inputs/>
-                    <Outputs/>
-                </GraphicsPipelineStage>
-            </StageInformation>
-            <StageInformation>
-                <RenderMethods>
-                    <Method>
                         <Name>Render Tagged Objects</Name>
                         <Index>0</Index>
                         <ClearsOwnLayers>False</ClearsOwnLayers>
@@ -3219,6 +3186,39 @@
                         <Input Index="30" textureID="2"/>
                         <Input Index="31" textureID="1"/>
                     </Inputs>
+                    <Outputs/>
+                </GraphicsPipelineStage>
+            </StageInformation>
+            <StageInformation>
+                <RenderMethods>
+                    <Method>
+                        <Name>Render Sky</Name>
+                        <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
+                        <GraphicsProgram>
+                            <VertexShader>./Engine/Shaders/SkyCube/vertex.glsl</VertexShader>
+                            <GeometryShader></GeometryShader>
+                            <FragmentShader>./Engine/Shaders/SkyCube/fragment.glsl</FragmentShader>
+                                                </GraphicsProgram>
+                    </Method>
+                </RenderMethods>
+                <Clear>False</Clear>
+                <GraphicsPipelineStage>
+                    <DefaultRenderHeight>1080</DefaultRenderHeight>
+                    <DefaultRenderWidth>1920</DefaultRenderWidth>
+                    <RenderHeightOption>display_height</RenderHeightOption>
+                    <RenderWidthOption>display_width</RenderWidthOption>
+                    <BlendEnabled>False</BlendEnabled>
+                    <ColorAttachment>True</ColorAttachment>
+                    <DepthAttachment>True</DepthAttachment>
+                    <DepthTestEnabled>True</DepthTestEnabled>
+                    <DepthWriteEnabled>True</DepthWriteEnabled>
+                    <ScissorEnabled>False</ScissorEnabled>
+                    <ToScreen>True</ToScreen>
+                    <CameraTags>player_camera</CameraTags>
+                    <ObjectTags></ObjectTags>
+                    <CullMode>BACK</CullMode>
+                    <Inputs/>
                     <Outputs/>
                 </GraphicsPipelineStage>
             </StageInformation>
@@ -3309,40 +3309,6 @@
             <StageInformation>
                 <RenderMethods>
                     <Method>
-                        <Name>Render Editor</Name>
-                        <Index>0</Index>
-                        <ClearsOwnLayers>False</ClearsOwnLayers>
-                        <GraphicsProgram>
-                            <VertexShader>./Engine/Shaders/ImGui/vertex.glsl</VertexShader>
-                            <GeometryShader></GeometryShader>
-                            <FragmentShader>./Engine/Shaders/ImGui/fragment.glsl</FragmentShader>
-                                                </GraphicsProgram>
-                    </Method>
-                </RenderMethods>
-                <Clear>False</Clear>
-                <GraphicsPipelineStage>
-                    <DefaultRenderHeight>1080</DefaultRenderHeight>
-                    <DefaultRenderWidth>1920</DefaultRenderWidth>
-                    <RenderHeightOption>display_height</RenderHeightOption>
-                    <RenderWidthOption>display_width</RenderWidthOption>
-                    <BlendEnabled>True</BlendEnabled>
-                    <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
-                    <ColorAttachment>True</ColorAttachment>
-                    <DepthAttachment>True</DepthAttachment>
-                    <DepthTestEnabled>True</DepthTestEnabled>
-                    <DepthWriteEnabled>True</DepthWriteEnabled>
-                    <ScissorEnabled>True</ScissorEnabled>
-                    <ToScreen>True</ToScreen>
-                    <CameraTags>player_camera</CameraTags>
-                    <ObjectTags></ObjectTags>
-                    <CullMode>NONE</CullMode>
-                    <Inputs/>
-                    <Outputs/>
-                </GraphicsPipelineStage>
-            </StageInformation>
-            <StageInformation>
-                <RenderMethods>
-                    <Method>
                         <Name>Render Debug Information</Name>
                         <Index>2</Index>
                         <ClearsOwnLayers>False</ClearsOwnLayers>
@@ -3386,6 +3352,40 @@
                     <DepthTestEnabled>True</DepthTestEnabled>
                     <DepthWriteEnabled>True</DepthWriteEnabled>
                     <ScissorEnabled>False</ScissorEnabled>
+                    <ToScreen>True</ToScreen>
+                    <CameraTags>player_camera</CameraTags>
+                    <ObjectTags></ObjectTags>
+                    <CullMode>NONE</CullMode>
+                    <Inputs/>
+                    <Outputs/>
+                </GraphicsPipelineStage>
+            </StageInformation>
+            <StageInformation>
+                <RenderMethods>
+                    <Method>
+                        <Name>Render Editor</Name>
+                        <Index>0</Index>
+                        <ClearsOwnLayers>False</ClearsOwnLayers>
+                        <GraphicsProgram>
+                            <VertexShader>./Engine/Shaders/ImGui/vertex.glsl</VertexShader>
+                            <GeometryShader></GeometryShader>
+                            <FragmentShader>./Engine/Shaders/ImGui/fragment.glsl</FragmentShader>
+                                                </GraphicsProgram>
+                    </Method>
+                </RenderMethods>
+                <Clear>False</Clear>
+                <GraphicsPipelineStage>
+                    <DefaultRenderHeight>1080</DefaultRenderHeight>
+                    <DefaultRenderWidth>1920</DefaultRenderWidth>
+                    <RenderHeightOption>display_height</RenderHeightOption>
+                    <RenderWidthOption>display_width</RenderWidthOption>
+                    <BlendEnabled>True</BlendEnabled>
+                    <FramebufferSRGBEnabled>False</FramebufferSRGBEnabled>
+                    <ColorAttachment>True</ColorAttachment>
+                    <DepthAttachment>True</DepthAttachment>
+                    <DepthTestEnabled>True</DepthTestEnabled>
+                    <DepthWriteEnabled>True</DepthWriteEnabled>
+                    <ScissorEnabled>True</ScissorEnabled>
                     <ToScreen>True</ToScreen>
                     <CameraTags>player_camera</CameraTags>
                     <ObjectTags></ObjectTags>

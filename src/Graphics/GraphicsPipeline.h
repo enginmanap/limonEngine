@@ -67,6 +67,31 @@ public:
             return highestPriority;
         }
 
+        //on activation, or by one of its methods
+        bool clearsTarget() const {
+            for (const RenderMethods::RenderMethod &renderMethod : renderMethods) {
+                if (renderMethod.isClearsOwnLayers()) {
+                    return true;
+                }
+            }
+            return clear;
+        }
+
+        //the screen is not in the outputs, comparing only those misses every stage that draws to it
+        bool sharesTargetWith(const StageInfo &other) const {
+            if (stage->isToScreen() && other.stage->isToScreen()) {
+                return true;
+            }
+            for (const std::pair<const GraphicsInterface::FrameBufferAttachPoints, std::shared_ptr<Texture>> &output : stage->getOutputs()) {
+                for (const std::pair<const GraphicsInterface::FrameBufferAttachPoints, std::shared_ptr<Texture>> &otherOutput : other.stage->getOutputs()) {
+                    if (output.second == otherOutput.second) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         void setHighestPriority(uint32_t highestPriority) {
             //the value set by this implies a dependency of this stage has higher priority, so it raises this stages priority with it
             StageInfo::highestPriority = highestPriority;
