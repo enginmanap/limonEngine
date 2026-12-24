@@ -189,13 +189,14 @@ public:
             std::cerr << "Building graphics pipeline with empty method, are you sure that was set correctly?" << std::endl;
             return RenderMethod(methodName, 0, nullptr, [](const std::shared_ptr<GraphicsProgram>& notUsed[[gnu::unused]], const PipelineRenderContext &context [[gnu::unused]]){}, nullptr, glslProgram);
         }
-        {
+        const RenderMethodInterface::Registration *registration = RenderMethodInterface::findRegistration(methodName);
+        if (registration != nullptr) {
             //one instance per use, two stages sharing one would run initRender twice on the same state
-            std::shared_ptr<RenderMethodInterface> methodInterface(RenderMethodInterface::createRenderMethodInterfaceInstance(methodName, graphicsInterface, limonAPI));
+            std::shared_ptr<RenderMethodInterface> methodInterface(registration->factory(graphicsInterface, limonAPI));
             if(methodInterface != nullptr) {
                 isFound = true;
                 RenderMethod method(methodName,
-                                    methodInterface->getPriority(),
+                                    registration->priority,
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const std::vector<LimonTypes::GenericParameter> & params)
                                     {return methodInterface->initRender(program.get(), params);},
                                     [methodInterface](const std::shared_ptr<GraphicsProgram>& program, const PipelineRenderContext &context)
@@ -204,7 +205,7 @@ public:
                                     {return methodInterface->cleanupRender(program.get(), params);},
                                     glslProgram
                 );
-                method.setCanClearOwnLayers(methodInterface->canClearOwnLayers());
+                method.setCanClearOwnLayers(registration->canClearOwnLayers);
                 method.setWorkSource(methodInterface);
                 return method;
             }

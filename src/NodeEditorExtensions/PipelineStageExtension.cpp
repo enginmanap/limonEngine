@@ -161,15 +161,8 @@ void PipelineStageExtension::drawDetailPane(Node *node) {
         ImGui::Checkbox("sRGB Framebuffer Encode", &framebufferSRGBEnabled);
         ImGui::SameLine();
         ImGuiHelper::ShowHelpMarker("Linear colors written by this stage get encoded to sRGB by the framebuffer. Turn it off for stages that write colors already encoded, like the GUI.");
-        if (clearCapabilityMethodName != currentMethodName) {
-            clearCapabilityMethodName = currentMethodName;
-            methodCanClearOwnLayers = false;
-            RenderMethodInterface *methodInterface = RenderMethodInterface::createRenderMethodInterfaceInstance(currentMethodName, this->pipelineExtension->getGraphicsWrapper(), this->pipelineExtension->getLimonAPI());
-            if (methodInterface != nullptr) {
-                methodCanClearOwnLayers = methodInterface->canClearOwnLayers();
-                delete methodInterface;
-            }
-        }
+        const RenderMethodInterface::Registration *methodRegistration = RenderMethodInterface::findRegistration(currentMethodName);
+        bool methodCanClearOwnLayers = methodRegistration != nullptr && methodRegistration->canClearOwnLayers;
         ImGui::Text("Clear");
         if (ImGui::RadioButton("Force##ClearModeFromNodeExtension", !clearModeMissing && clearMode == ClearMode::FORCE)) { clearMode = ClearMode::FORCE; clearModeMissing = false; }
         ImGui::SameLine();

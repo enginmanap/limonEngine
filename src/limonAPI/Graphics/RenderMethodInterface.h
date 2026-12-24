@@ -26,6 +26,8 @@ public:
     struct Registration {
         RenderMethodInterface *(*factory)(GraphicsInterface *, LimonAPI *) = nullptr;
         std::vector<std::string> packFileAccessList;
+        uint32_t priority = 999;
+        bool canClearOwnLayers = false;
     };
 private:
     static std::map<std::string, Registration> *RenderMethodsMap;
@@ -92,6 +94,23 @@ public:
         return {};
     }
 
+    //static, so a pipeline can be checked and ordered without making the method. Lower value runs earlier in a stage
+    static uint32_t getPriority() {
+        return 999;
+    }
+
+    //a method declares its own, static bool canClearOwnLayers(): true only if renderFrame calls RenderContext::attachOwnLayers.
+    //A node set to Method clears is refused otherwise
+
+    //nullptr when no method has that name
+    static const Registration *findRegistration(const std::string &methodName) {
+        std::map<std::string, Registration>::const_iterator registrationIt = getMap()->find(methodName);
+        if (registrationIt == getMap()->end()) {
+            return nullptr;
+        }
+        return &registrationIt->second;
+    }
+
     template<typename T>
     static Registration registration();
 
@@ -108,12 +127,6 @@ public:
     }
 
     virtual std::vector<LimonTypes::GenericParameter> getParameters() const = 0;
-
-    // Used for render ordering within a stage, lower value runs earlier. Override to interleave with other methods in the same stage.
-    virtual uint32_t getPriority() const { return 999; }
-
-    //true only if renderFrame calls RenderContext::attachOwnLayers, a node set to Method clears is refused otherwise
-    virtual bool canClearOwnLayers() const = 0;
 
     //asked every frame before renderFrame, false skips the call. If no method of a stage has work, the stage isn't activated
     //either, unless it is set to Force clear. Same context as renderFrame
@@ -160,6 +173,8 @@ RenderMethodInterface::Registration RenderMethodInterface::registration() {
     Registration result;
     result.factory = &createT<T>;
     result.packFileAccessList = T::getPackFileAccessList();
+    result.priority = T::getPriority();
+    result.canClearOwnLayers = T::canClearOwnLayers();//no default, every method has to say
     return result;
 }
 
@@ -175,10 +190,6 @@ class RenderMethodRegister : RenderMethodInterface {
 
     std::string getName() const override {
         return "This object is not meant to be used";
-    }
-
-    bool canClearOwnLayers() const override {
-        return false;
     }
 
 

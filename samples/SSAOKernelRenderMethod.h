@@ -42,7 +42,7 @@ public:
         return "SSAOKernelRenderMethod";
     }
 
-    bool canClearOwnLayers() const override {
+    static bool canClearOwnLayers() {
         return false;
     }
 

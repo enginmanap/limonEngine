@@ -61,8 +61,6 @@ private:
     char tempTags[512] = {0};           //
     ClearMode clearMode = ClearMode::COMBINE;
     bool clearModeMissing = false;//loaded from a file without one
-    std::string clearCapabilityMethodName;//the method methodCanClearOwnLayers was asked of, asking makes an instance
-    bool methodCanClearOwnLayers = false;
     bool blendEnabled = false;
     bool depthTestEnabled = true;
     bool depthWriteEnabled = true;

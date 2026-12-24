@@ -23,7 +23,7 @@ public:
     BuiltInRenderMethod(GraphicsInterface* graphicsInterface, LimonAPI* limonAPI) : RenderMethodInterface(graphicsInterface, limonAPI) {}
 
     std::vector<LimonTypes::GenericParameter> getParameters() const override { return {}; }
-    bool canClearOwnLayers() const override { return false; }
+    static bool canClearOwnLayers() { return false; }
 
     void renderFrame(GraphicsProgram* program, const RenderContext &context) final {
         static_cast<Method*>(this)->render(program, static_cast<const PipelineRenderContext&>(context));//the engine passes nothing else
@@ -41,7 +41,7 @@ public:
     static constexpr const char* NAME = "Render Tagged Objects";
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 5; }
+    static uint32_t getPriority() { return 5; }
 
     bool wouldRender(const PipelineRenderContext &context) const {
         for (uint32_t cameraIndex = 0; cameraIndex < context.getCameraCount(); ++cameraIndex) {
@@ -94,8 +94,8 @@ public:
             staggerIntervalsOption(graphicsInterface->getOptions()->getOption<std::vector<long>>(HASH("shadow_cascadeStaggerIntervals"))),
             staggerOffsetsOption(graphicsInterface->getOptions()->getOption<std::vector<long>>(HASH("shadow_cascadeStaggerOffsets"))) {}
     std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 2; }
-    bool canClearOwnLayers() const override { return true; }
+    static uint32_t getPriority() { return 2; }
+    static bool canClearOwnLayers() { return true; }
 
     bool needsCulling(const RenderContext &context, uint32_t cameraIndex) override {
         if (cameraIndex == 0) {//read once per request, the options can change in between
@@ -152,8 +152,8 @@ public:
     static constexpr const char* NAME = "All point shadows";
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 1; }
-    bool canClearOwnLayers() const override { return true; }
+    static uint32_t getPriority() { return 1; }
+    static bool canClearOwnLayers() { return true; }
 
     //every active light is drawn every frame, one without casters still has to be cleared
     bool wouldRender(const PipelineRenderContext &context) const {
@@ -173,7 +173,7 @@ public:
     static constexpr const char* NAME = "Render quad";
     using BuiltInRenderMethod::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return 10; }
+    static uint32_t getPriority() { return 10; }
     bool needsCulling(const RenderContext &context [[gnu::unused]], uint32_t cameraIndex [[gnu::unused]]) override { return false; }//draws no list
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
         context.drawFullScreenQuad();
@@ -204,7 +204,7 @@ public:
     static constexpr const char* NAME = WORLD_CONTENT_METHODS[static_cast<size_t>(CONTENT)].name;
     using BuiltInRenderMethod<WorldContentMethod<CONTENT>>::BuiltInRenderMethod;
     std::string getName() const override { return NAME; }
-    uint32_t getPriority() const override { return WORLD_CONTENT_METHODS[static_cast<size_t>(CONTENT)].priority; }
+    static uint32_t getPriority() { return WORLD_CONTENT_METHODS[static_cast<size_t>(CONTENT)].priority; }
     bool wouldRender(const PipelineRenderContext &context) const { return context.hasWorldContent(CONTENT); }
     bool needsCulling(const RenderContext &context [[gnu::unused]], uint32_t cameraIndex [[gnu::unused]]) override { return false; }//draws no list
     void render(GraphicsProgram* program [[gnu::unused]], const PipelineRenderContext &context) {
