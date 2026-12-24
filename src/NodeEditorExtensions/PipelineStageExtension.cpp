@@ -129,6 +129,7 @@ void PipelineStageExtension::drawDetailPane(Node *node) {
             ImGui::Text("   %s",HardCodedTags::OBJECT_MODEL_ANIMATED.c_str());
             ImGui::Text("   %s",HardCodedTags::OBJECT_MODEL_TRANSPARENT.c_str());
             ImGui::Text("   %s",HardCodedTags::OBJECT_MODEL_AMBIENT.c_str());
+            ImGui::Text("   %s",HardCodedTags::OBJECT_MODEL_SPECULAR.c_str());
             ImGui::Text("   %s",HardCodedTags::OBJECT_MODEL_NON_OCCLUDER.c_str());
             ImGui::Text("   ");
             ImGui::Text("   %s",HardCodedTags::OBJECT_PLAYER_BASIC.c_str());

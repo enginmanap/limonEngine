@@ -18,18 +18,22 @@ bool TagSystem::isMaterialTransparent(const Material &material, bool animated) {
     return material.hasDiffuseMap() && material.isLoaded() && material.getDiffuseTexture()->hasTransparentTexels();
 }
 
-void TagSystem::addDerivedTags(std::vector<TagEdit> &tags, bool animated, bool ambient, bool transparent) {
-    if (animated && !ambient) {
+void TagSystem::addDerivedTags(std::vector<TagEdit> &tags, bool animated, bool ambient, bool specular, bool transparent) {
+    //one kind tag per mesh, with two of them it is drawn by two stages
+    if (animated && !ambient && !specular) {
         TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_ANIMATED);
     }
     if (transparent) {
         TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_TRANSPARENT);
         TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_NON_OCCLUDER);
     }
-    if (!animated && !transparent && !ambient) {
+    if (!animated && !transparent && !ambient && !specular) {
         TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_BASIC);
     }
-    if (ambient && !transparent) {//the ambient stages have no alpha test, they would draw it solid
+    //the ambient and specular stages have no alpha test, they would draw a transparent one solid
+    if (specular && !transparent) {//with both maps too, the specular stage writes the ambient one as well
+        TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_SPECULAR);
+    } else if (ambient && !transparent) {
         TagEdits::addUnique(tags, HardCodedTags::OBJECT_MODEL_AMBIENT);
     }
 }
@@ -63,10 +67,10 @@ void TagSystem::resolveMeshTags(const Model &model, const Material *material, bo
     static const std::vector<TagEdit> noEdits;
     const std::vector<TagEdit> &materialEdits = material != nullptr ? material->getTagEdits() : noEdits;
     if (material != nullptr) {
-        addDerivedTags(meshTags, animated, material->hasAmbientMap(), isMaterialTransparent(*material, animated));
+        addDerivedTags(meshTags, animated, material->hasAmbientMap(), material->hasSpecularMap(), isMaterialTransparent(*material, animated));
         TagEdits::apply(materialEdits, meshTags);
     } else {
-        addDerivedTags(meshTags, animated, false, false);
+        addDerivedTags(meshTags, animated, false, false, false);
     }
     TagEdits::addUnique(meshTags, model.getMass() > 0 ? HardCodedTags::OBJECT_MODEL_PHYSICAL : HardCodedTags::OBJECT_MODEL_STATIC);
     TagEdits::apply(model.tagEdits, meshTags);
@@ -263,7 +267,8 @@ void TagSystem::applyEditorTagEdit(GameObject *object, const std::string &text, 
 }
 
 void TagSystem::addModelLevelDerivedTags(const Model &model, std::vector<TagEdit> &derivedTags) {
-    //what the model level rules gave before routing went per mesh, only for reading maps saved with <Tags>
+    //what the model level rules gave before routing went per mesh, only for reading maps saved with <Tags>.
+    //No specular tag back then, passing it here would save its absence as an edit and the object wouldn't be drawn
     const bool animated = model.isAnimated();
     bool hasUntouchedMesh = false;
     bool hasEditedMesh = false;
@@ -283,7 +288,7 @@ void TagSystem::addModelLevelDerivedTags(const Model &model, std::vector<TagEdit
         }
         hasEditedMesh = true;
         std::vector<TagEdit> meshTags;
-        addDerivedTags(meshTags, animated, material.hasAmbientMap(), meshTransparent);
+        addDerivedTags(meshTags, animated, material.hasAmbientMap(), false, meshTransparent);
         if (material.hasAmbientMap()) {
             TagEdits::addUnique(meshTags, HardCodedTags::OBJECT_MODEL_AMBIENT);//transparent ones had it too when these were saved
         }
@@ -293,7 +298,7 @@ void TagSystem::addModelLevelDerivedTags(const Model &model, std::vector<TagEdit
         }
     }
     if (hasUntouchedMesh || !hasEditedMesh) {
-        addDerivedTags(derivedTags, animated, untouchedAmbient, untouchedTransparent);
+        addDerivedTags(derivedTags, animated, untouchedAmbient, false, untouchedTransparent);
         if (untouchedAmbient) {
             TagEdits::addUnique(derivedTags, HardCodedTags::OBJECT_MODEL_AMBIENT);
         }

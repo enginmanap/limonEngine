@@ -21,6 +21,7 @@ in VS_FS {
 uniform sampler2D pre_gNormalMap;      // World-space normal, packed
 uniform sampler2D pre_gAlbedoSpecMap;  // Albedo (rgb), Material Index (a)
 uniform sampler2D pre_gAmbientMap;     // Ambient Map (rgb)
+uniform sampler2D pre_gSpecularMap;    // Specular Map (rgb)
 uniform sampler2D pre_ssao;
 uniform sampler2D pre_depthMap;
 
@@ -72,7 +73,10 @@ void main()
     if(materialHasMap(materialIndex, MATERIAL_AMBIENT_MAP)) {
         materialAmbient = texture(pre_gAmbientMap, from_vs.textureCoordinates).rgb;
     }
-    vec3 materialSpecular = unpackUnorm4x8(AllMaterialsArray.materials[materialIndex].specularAndMaps).rgb;//no per-pixel map in the g-buffer yet
+    vec3 materialSpecular = unpackUnorm4x8(AllMaterialsArray.materials[materialIndex].specularAndMaps).rgb;
+    if(materialHasMap(materialIndex, MATERIAL_SPECULAR_MAP)) {
+        materialSpecular = texture(pre_gSpecularMap, from_vs.textureCoordinates).rgb;
+    }
     float ssao = texture(pre_ssao, from_vs.textureCoordinates).r;
 
     vec3 totalAmbient;

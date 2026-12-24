@@ -33,7 +33,7 @@ public:
 
     //public for the editor's material panel, which shows what a material gives on its own
     static bool isMaterialTransparent(const Material &material, bool animated);
-    static void addDerivedTags(std::vector<TagEdit> &tags, bool animated, bool ambient, bool transparent);
+    static void addDerivedTags(std::vector<TagEdit> &tags, bool animated, bool ambient, bool specular, bool transparent);
 
     const RenderTagBits &getRenderTagBits() const {
         return renderTagBits;

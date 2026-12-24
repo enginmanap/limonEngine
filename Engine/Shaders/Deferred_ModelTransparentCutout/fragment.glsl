@@ -4,6 +4,7 @@
 layout (location = 0) out vec2 gNormal;       // World-space normal (xyz)
 layout (location = 1) out vec4 gAlbedoSpec;   // Albedo (rgb), MaterialIndex (a)
 layout (location = 2) out vec3 gAmbient;      // Ambient Map (rgb)
+layout (location = 3) out vec3 gSpecular;     // Specular Map (rgb)
 
 in VS_FS {
     vec3 boneColor;
@@ -42,5 +43,6 @@ void main(void) {
 
         // Ambient Color (Only from map)
         gAmbient.rgb = getMaterialAmbient(from_vs.materialIndex, from_vs.textureCoord);
+        gSpecular = getMaterialSpecular(from_vs.materialIndex, from_vs.textureCoord);
     }
 }

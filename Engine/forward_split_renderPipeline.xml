@@ -688,7 +688,7 @@
                     <AnyOutputMultiLayered>True</AnyOutputMultiLayered>
                     <ToScreen>False</ToScreen>
                     <CameraTags>directional_camera</CameraTags>
-                    <ObjectTags>basic_player_attachment,animated_player_attachment,basic_model_object,animated_model_object,ambient_model_object</ObjectTags>
+                    <ObjectTags>basic_player_attachment,animated_player_attachment,basic_model_object,animated_model_object,ambient_model_object,specular_model_object</ObjectTags>
                     <DefaultRenderResolution>
                         <X>1024</X>
                         <Y>1024</Y>
@@ -830,7 +830,7 @@
                     <AnyOutputMultiLayered>True</AnyOutputMultiLayered>
                     <ToScreen>False</ToScreen>
                     <CameraTags>point_camera</CameraTags>
-                    <ObjectTags>basic_player_attachment,animated_player_attachment,basic_model_object,animated_model_object,ambient_model_object</ObjectTags>
+                    <ObjectTags>basic_player_attachment,animated_player_attachment,basic_model_object,animated_model_object,ambient_model_object,specular_model_object</ObjectTags>
                     <DefaultRenderResolution>
                         <X>512</X>
                         <Y>512</Y>
@@ -1184,7 +1184,7 @@
                     <AnyOutputMultiLayered>False</AnyOutputMultiLayered>
                     <ToScreen>True</ToScreen>
                     <CameraTags>player_camera</CameraTags>
-                    <ObjectTags>ambient_model_object</ObjectTags>
+                    <ObjectTags>ambient_model_object,specular_model_object</ObjectTags>
                     <DefaultRenderResolution>
                         <X>1920</X>
                         <Y>1080</Y>
@@ -2298,7 +2298,7 @@
                     <ScissorEnabled>False</ScissorEnabled>
                     <ToScreen>False</ToScreen>
                     <CameraTags>point_camera</CameraTags>
-                    <ObjectTags>basic_player_attachment,animated_player_attachment,basic_model_object,animated_model_object,ambient_model_object</ObjectTags>
+                    <ObjectTags>basic_player_attachment,animated_player_attachment,basic_model_object,animated_model_object,ambient_model_object,specular_model_object</ObjectTags>
                     <CullMode>BACK</CullMode>
                     <Inputs/>
                     <Outputs>
@@ -2333,7 +2333,7 @@
                     <ScissorEnabled>False</ScissorEnabled>
                     <ToScreen>False</ToScreen>
                     <CameraTags>directional_camera</CameraTags>
-                    <ObjectTags>basic_player_attachment,animated_player_attachment,basic_model_object,animated_model_object,ambient_model_object</ObjectTags>
+                    <ObjectTags>basic_player_attachment,animated_player_attachment,basic_model_object,animated_model_object,ambient_model_object,specular_model_object</ObjectTags>
                     <CullMode>BACK</CullMode>
                     <Inputs/>
                     <Outputs>
@@ -2414,7 +2414,7 @@
                     <ScissorEnabled>False</ScissorEnabled>
                     <ToScreen>True</ToScreen>
                     <CameraTags>player_camera</CameraTags>
-                    <ObjectTags>ambient_model_object</ObjectTags>
+                    <ObjectTags>ambient_model_object,specular_model_object</ObjectTags>
                     <CullMode>BACK</CullMode>
                     <Inputs>
                         <Input Index="30" textureID="2"/>

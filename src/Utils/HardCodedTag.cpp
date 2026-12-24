@@ -11,6 +11,7 @@ const std::string HardCodedTags::OBJECT_MODEL_BASIC         = "basic_model_objec
 const std::string HardCodedTags::OBJECT_MODEL_ANIMATED      = "animated_model_object";
 const std::string HardCodedTags::OBJECT_MODEL_TRANSPARENT   = "transparent_model_object";
 const std::string HardCodedTags::OBJECT_MODEL_AMBIENT       = "ambient_model_object";
+const std::string HardCodedTags::OBJECT_MODEL_SPECULAR      = "specular_model_object";
 const std::string HardCodedTags::OBJECT_MODEL_NON_OCCLUDER  = "non_occluder_model_object";
 const std::string HardCodedTags::OBJECT_MODEL_NO_AI_WALK    = "ai_walk_ignore";
 const std::string HardCodedTags::OBJECT_MODEL_AI_WALK_BLOCKER = "ai_walk_blocker";
@@ -33,6 +34,7 @@ const std::vector<std::string> HardCodedTags::ALL_INTERNAL_TAGS              = {
     HardCodedTags::OBJECT_MODEL_ANIMATED        ,
     HardCodedTags::OBJECT_MODEL_TRANSPARENT     ,
     HardCodedTags::OBJECT_MODEL_AMBIENT         ,
+    HardCodedTags::OBJECT_MODEL_SPECULAR        ,
     HardCodedTags::OBJECT_MODEL_NON_OCCLUDER    ,
     HardCodedTags::OBJECT_MODEL_NO_AI_WALK      ,
     HardCodedTags::OBJECT_MODEL_AI_WALK_BLOCKER ,

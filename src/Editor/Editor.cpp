@@ -601,7 +601,7 @@ void Editor::resetModelMaterials(Model* model) {
 
 void Editor::fillMaterialDerivedTags(const Material &material) {
     materialDerivedTags.clear();
-    TagSystem::addDerivedTags(materialDerivedTags, false, material.hasAmbientMap(), TagSystem::isMaterialTransparent(material, false));
+    TagSystem::addDerivedTags(materialDerivedTags, false, material.hasAmbientMap(), material.hasSpecularMap(), TagSystem::isMaterialTransparent(material, false));
 }
 
 void Editor::holdSelectedMaterial(const std::shared_ptr<Material> &material) {
