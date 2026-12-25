@@ -215,7 +215,7 @@ void TagSystem::texturesReresolved() {
 
 void TagSystem::pipelineChanged(const GraphicsPipeline &pipeline) {
     uint32_t tagCount = 0;
-    if (!renderTagBits.rebuild(pipeline.getCameraTagToRenderTagSetMap(), tagCount)) {
+    if (!renderTagBits.rebuild(pipeline.getLayout().getCameraTagToRenderTagSetMap(), tagCount)) {
         std::cerr << "Render pipeline with " << tagCount << " object tags was activated, loading and building refuse more than " << RenderTagBits::MAX_TAG_COUNT << "." << std::endl;
         std::exit(-1);
     }

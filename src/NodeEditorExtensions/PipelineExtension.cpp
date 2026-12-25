@@ -24,11 +24,11 @@ PipelineExtension::PipelineExtension(GraphicsInterface *graphicsWrapper, Generat
         : graphicsWrapper(graphicsWrapper), generateEditorElementsForParameters(std::move(generateEditorElementsForParameters)), assetManager(assetManager), options(options), renderMethods(renderMethods) {
     {
 
-        for(std::shared_ptr<Texture> texture:currentGraphicsPipeline->getTextures()) {
+        for(std::shared_ptr<Texture> texture:currentGraphicsPipeline->getLayout().getTextures()) {
             usedTextures[texture->getName()] = texture;
         }
-        linearColorOutput = currentGraphicsPipeline->isLinearColorOutput();
-        colorTextureInput = currentGraphicsPipeline->getColorTextureInput();
+        linearColorOutput = currentGraphicsPipeline->getLayout().isLinearColorOutput();
+        colorTextureInput = currentGraphicsPipeline->getLayout().getColorTextureInput();
 
         //key must equal the texture's own name, they used to differ (Screen vs ScreenPlaceHolder) and that's how output selections drifted silently
         if(usedTextures.find(PipelineExtension::SCREEN_COLOR_TEXTURE_NAME) == usedTextures.end()) {
@@ -110,7 +110,7 @@ void PipelineExtension::drawDetailPane(NodeGraph* nodeGraph, const std::vector<c
     const char* colorTextureInputNames[] = {"Encoded", "Decoded", "Any"};
     int colorTextureInputIndex = static_cast<int>(colorTextureInput);
     if (ImGui::Combo("Color texture input", &colorTextureInputIndex, colorTextureInputNames, IM_ARRAYSIZE(colorTextureInputNames))) {
-        colorTextureInput = static_cast<GraphicsPipeline::ColorTextureInput>(colorTextureInputIndex);
+        colorTextureInput = static_cast<GraphicsPipelineLayout::ColorTextureInput>(colorTextureInputIndex);
     }
     ImGui::TextWrapped("What the shaders expect when they sample color images. Encoded: the image bytes, loads with render_colorTextureFormat UNORM. "
                        "Decoded: linear values from the sRGB sampler, loads with sRGB. Any: they sample through colorTextureToLinear, loads with both. "
@@ -172,9 +172,11 @@ void PipelineExtension::drawDetailPane(NodeGraph* nodeGraph, const std::vector<c
             orderedStages.clear();
             if(!isNodeGraphValid()) {
                 saveRenderPipelineFile(nodeGraph, nullptr);
+                pipelineBuilt = false;//Activate loads the file, which has no pipeline now
                 addError("Node graph is not valid, saved without a pipeline. It can't be rendered with until it builds.");
             } else if(!buildRenderPipelineStages(nodes, orderedStages)) {
                 saveRenderPipelineFile(nodeGraph, nullptr);
+                pipelineBuilt = false;
                 addError("Build failed, saved without a pipeline. It can't be rendered with until it builds.");
             } else {
                 showVerify = true;
@@ -236,13 +238,13 @@ void PipelineExtension::drawDetailPane(NodeGraph* nodeGraph, const std::vector<c
                     draw_list->ChannelsMerge();
                 }
                 if(ImGui::Button("Save with this order")) {
-                    std::shared_ptr<GraphicsPipeline> builtPipelineNew = combineStagesToPipeline();
-                    if (builtPipelineNew != nullptr) {
-                        builtPipeline = builtPipelineNew;//old one is auto removed
-                    } else {
+                    GraphicsPipelineLayout* builtLayout = combineStagesToLayout();
+                    if (builtLayout == nullptr) {
                         addError("Pipeline can't be used on this GPU, saved without a pipeline.");
                     }
-                    saveRenderPipelineFile(nodeGraph, builtPipelineNew);
+                    bool saved = saveRenderPipelineFile(nodeGraph, builtLayout);
+                    pipelineBuilt = saved && builtLayout != nullptr;
+                    delete builtLayout;//the file is what Activate loads, the stages it shares stay with the graph
                     showVerify = false;
                 }
                 ImGui::SameLine();
@@ -267,20 +269,21 @@ void PipelineExtension::drawDetailPane(NodeGraph* nodeGraph, const std::vector<c
     messages.clear();
 }
 
-void PipelineExtension::saveRenderPipelineFile(NodeGraph* nodeGraph, const std::shared_ptr<GraphicsPipeline>& pipeline) {
+bool PipelineExtension::saveRenderPipelineFile(NodeGraph* nodeGraph, const GraphicsPipelineLayout* layout) {
     //graph and the pipeline built from it go in one file, so they can't drift apart
     tinyxml2::XMLDocument document;
     tinyxml2::XMLElement* renderPipelineElement = document.NewElement("RenderPipeline");
     document.InsertFirstChild(renderPipelineElement);
     nodeGraph->serialize(document, renderPipelineElement);
-    if (pipeline != nullptr) {
-        pipeline->serialize(document, renderPipelineElement, options);
+    if (layout != nullptr) {
+        layout->serialize(document, renderPipelineElement, options);
     }
     if (document.SaveFile(fileName) != tinyxml2::XML_SUCCESS) {
         addError(std::string("Saving to ") + fileName + " failed: " + document.ErrorName());
-        return;
+        return false;
     }
-    addMessage(std::string(pipeline != nullptr ? "Saved graph and pipeline to " : "Saved graph to ") + fileName);
+    addMessage(std::string(layout != nullptr ? "Saved graph and pipeline to " : "Saved graph to ") + fileName);
+    return true;
 }
 
 void PipelineExtension::drawTextureSettings() {
@@ -450,7 +453,7 @@ void PipelineExtension::drawTextureSettings() {
 }
 
 //nothing wires two stages that draw to the same target, or a second writer of a texture to its reader
-bool PipelineExtension::hasToRunBefore(const GraphicsPipeline::StageInfo &first, const GraphicsPipeline::StageInfo &second) {
+bool PipelineExtension::hasToRunBefore(const GraphicsPipelineLayout::StageInfo &first, const GraphicsPipelineLayout::StageInfo &second) {
     if (first.clearsTarget() && !second.clearsTarget() && first.sharesTargetWith(second)) {
         return true;//it would wipe what the second one draws
     }
@@ -471,10 +474,10 @@ bool PipelineExtension::keepsDependencies(const OrderCorrectionRule::OrderedStag
     }
     for (size_t firstIndex = 0; firstIndex < after.size(); ++firstIndex) {
         for (size_t secondIndex = firstIndex + 1; secondIndex < after.size(); ++secondIndex) {
-            const std::shared_ptr<GraphicsPipeline::StageInfo> &first = after[firstIndex].second;
-            const std::shared_ptr<GraphicsPipeline::StageInfo> &second = after[secondIndex].second;
+            const std::shared_ptr<GraphicsPipelineLayout::StageInfo> &first = after[firstIndex].second;
+            const std::shared_ptr<GraphicsPipelineLayout::StageInfo> &second = after[secondIndex].second;
             bool flipped = false;
-            for (const std::pair<std::set<const Node*>, std::shared_ptr<GraphicsPipeline::StageInfo>> &stage : before) {
+            for (const std::pair<std::set<const Node*>, std::shared_ptr<GraphicsPipelineLayout::StageInfo>> &stage : before) {
                 if (stage.second == first || stage.second == second) {
                     flipped = stage.second == second;
                     break;
@@ -500,7 +503,7 @@ bool PipelineExtension::keepsDependencies(const OrderCorrectionRule::OrderedStag
     return true;
 }
 
-void PipelineExtension::ruleBasedOrderCorrection(std::vector<std::pair<std::set<const Node *>, std::shared_ptr<GraphicsPipeline::StageInfo>>> &orderedStages) {
+void PipelineExtension::ruleBasedOrderCorrection(std::vector<std::pair<std::set<const Node *>, std::shared_ptr<GraphicsPipelineLayout::StageInfo>>> &orderedStages) {
     // Post-processing pass to adjust render order after priority-based ordering
     for (const OrderCorrectionRule* rule : orderCorrectionRules) {
         OrderCorrectionRule::OrderedStages correctedStages = orderedStages;
@@ -545,7 +548,7 @@ bool PipelineExtension::isGraphCyclic(const std::vector<const Node *> &nodes) {
 }
 
 bool PipelineExtension::buildRenderPipelineStages(const std::vector<const Node *> &nodes, std::vector<
-        std::pair<std::set<const Node *>, std::shared_ptr<GraphicsPipeline::StageInfo>>> & orderedStages) {
+        std::pair<std::set<const Node *>, std::shared_ptr<GraphicsPipelineLayout::StageInfo>>> & orderedStages) {
     // Node editor already checks cycles and refuses to create pipeline. This check is for someone (me) manually editing the
     // pipeline, causing a cycle, and then getting mad.
     if (isGraphCyclic(nodes)) {
@@ -591,9 +594,9 @@ bool PipelineExtension::buildRenderPipelineStages(const std::vector<const Node *
         }
         //first element of the pair is what is required(dependencies, recursively filled, contains indirect), second is the group that can be rendered with them
         std::vector<std::pair<std::set<const Node*>, std::set<const Node*>>> dependencyGroups = buildGroupsByDependency(dependencies);
-        std::map<const Node*, std::shared_ptr<GraphicsPipeline::StageInfo>> nodeStages;
-        std::map<std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node *>> builtStages;//A stage can contain more than one node, so the nodes used to build it is also here.
-        if(buildRenderPipelineRecursive(rootNode, renderMethods, nodeStages, dependencyGroups, builtStages)) {
+        std::map<const Node*, std::shared_ptr<GraphicsPipelineLayout::StageInfo>> nodeStages;
+        std::map<std::shared_ptr<GraphicsPipelineLayout::StageInfo>, std::set<const Node *>> builtStages;//A stage can contain more than one node, so the nodes used to build it is also here.
+        if(buildRenderPipelineRecursive(rootNode, nodeStages, dependencyGroups, builtStages)) {
             //we have dependency info, and the stage info. Stage info contains highest priority. Order based on that
             for(const auto& builtStageInfo:builtStages) {
                 // Build stages are individual, but they have dependencies, and if a high priority node needs a low priority node, low priority should become high priority.
@@ -604,7 +607,7 @@ bool PipelineExtension::buildRenderPipelineStages(const std::vector<const Node *
             }
             //The source vector is ordered by pointer address, which results in different order on
             //Different runs. Moving to vector and sorting to get deterministic behaviour
-            std::vector<std::pair<std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node*>>> builtStagesVector;
+            std::vector<std::pair<std::shared_ptr<GraphicsPipelineLayout::StageInfo>, std::set<const Node*>>> builtStagesVector;
             for (auto const& [stageInfo, nodeSet] : builtStages) {
                 builtStagesVector.emplace_back(stageInfo, nodeSet);
             }
@@ -721,8 +724,8 @@ bool PipelineExtension::buildRenderPipelineStages(const std::vector<const Node *
 }
 
 void PipelineExtension::recursiveUpdatePriorityForDependencies(std::vector<std::pair<std::set<const Node *>, std::set<const Node *>>> &dependencyGroups,
-                                                               std::map<std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node *>> &builtStages,
-                                                               const std::pair<const std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node *>> &builtStageInfo) const {
+                                                               std::map<std::shared_ptr<GraphicsPipelineLayout::StageInfo>, std::set<const Node *>> &builtStages,
+                                                               const std::pair<const std::shared_ptr<GraphicsPipelineLayout::StageInfo>, std::set<const Node *>> &builtStageInfo) const {
     for (const auto &stageNode: builtStageInfo.second) {
         //a build stage might be combination of multiple nodes, for each of those nodes, update the priority of its dependencies
         for (const auto &dependencyGroup: dependencyGroups) {
@@ -764,8 +767,8 @@ void PipelineExtension::recursiveUpdatePriorityForDependencies(std::vector<std::
 }
 
 void PipelineExtension::recursiveUpdatePriorityForDependents(std::vector<std::pair<std::set<const Node *>, std::set<const Node *>>> &dependencyGroups,
-                                                               std::map<std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node *>> &builtStages,
-                                                               const std::pair<const std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node *>> &builtStageInfo) const {
+                                                               std::map<std::shared_ptr<GraphicsPipelineLayout::StageInfo>, std::set<const Node *>> &builtStages,
+                                                               const std::pair<const std::shared_ptr<GraphicsPipelineLayout::StageInfo>, std::set<const Node *>> &builtStageInfo) const {
     for (const auto &stageNode: builtStageInfo.second) {
         //a build stage might be combination of multiple nodes, for each of those nodes, update the dependents so the output will reach the screen before others
         for (const auto &dependencyGroup: dependencyGroups) {
@@ -1139,10 +1142,9 @@ std::vector<std::pair<std::set<const Node*>, std::set<const Node*>>> PipelineExt
 }
 
 bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
-                                                     RenderMethods &renderMethods,
-                                                     std::map<const Node*, std::shared_ptr<GraphicsPipeline::StageInfo>>& nodeStages,
+                                                     std::map<const Node*, std::shared_ptr<GraphicsPipelineLayout::StageInfo>>& nodeStages,
                                                      const std::vector<std::pair<std::set<const Node*>, std::set<const Node*>>>& groupsByDependency,
-                                                     std::map<std::shared_ptr<GraphicsPipeline::StageInfo>, std::set<const Node *>> &builtStages) {
+                                                     std::map<std::shared_ptr<GraphicsPipelineLayout::StageInfo>, std::set<const Node *>> &builtStages) {
 
     if(nodeStages.find(node) != nodeStages.end()) {
         return true;
@@ -1152,7 +1154,7 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
         for(Connection* connectionInputs:connection->getInputConnections()) {
             Node *inputNode = connectionInputs->getParent();
             if(nodeStages.find(inputNode) == nodeStages.end()) {
-                if(!buildRenderPipelineRecursive(inputNode, renderMethods, nodeStages, groupsByDependency, builtStages)) {
+                if(!buildRenderPipelineRecursive(inputNode, nodeStages, groupsByDependency, builtStages)) {
                     return false;//if failed in stack, fail.
                 }
             }
@@ -1187,10 +1189,10 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
         }
         Material::configureProgram(stageProgram);
 
-        std::shared_ptr<GraphicsPipeline::StageInfo> stageInfo;
+        std::shared_ptr<GraphicsPipelineLayout::StageInfo> stageInfo;
         stageInfo = findSharedStage(node, nodeStages, groupsByDependency);
         if (stageInfo == nullptr) {
-            stageInfo = std::make_shared<GraphicsPipeline::StageInfo>();
+            stageInfo = std::make_shared<GraphicsPipelineLayout::StageInfo>();
             stageInfo->clear = stageExtension->getClearMode() == PipelineStageExtension::ClearMode::FORCE;
             stageInfo->stage = std::make_shared<GraphicsPipelineStage>(graphicsWrapper,
                                                                        stageExtension->getDefaultRenderResolution()[0],
@@ -1294,35 +1296,20 @@ bool PipelineExtension::buildRenderPipelineRecursive(const Node *node,
             }
         }
         stageInfo->cameraTags = stageExtension->getCameraTags();
-        std::vector<HashUtil::HashedString> renderTags;
-        for (const auto &item: stageExtension->getObjectTags()){
-            renderTags.emplace_back(item);
-        }
         stageInfo->renderTags = stageExtension->getObjectTags();
-        const RenderOrder renderOrder = stageInfo->stage->isBlendEnabled() ? RenderOrder::BACK_TO_FRONT : RenderOrder::FRONT_TO_BACK;
         if(stageExtension->isClearModeMissing()) {
             addError("Node " + node->getDisplayName() + " has no clear mode. Pick Force, Method clears or Combine.");
             return false;
         }
         const bool clearsOwnLayers = stageExtension->getClearMode() == PipelineStageExtension::ClearMode::METHOD_CLEARS;
-        bool isFound = true;
-        RenderMethods::RenderMethod functionToCall = renderMethods.getRenderMethod(
-                graphicsWrapper, stageExtension->getMethodName(), stageProgram, isFound);
-        if(!isFound) {
-            std::cerr << "Selected method name is invalid!" << std::endl;
-            addError("Selected method name in node " + node->getDisplayName()+ " is invalid!");
+        GraphicsPipelineLayout::RenderMethodDescription methodDescription;
+        std::string describeError;
+        if (!GraphicsPipelineLayout::describeMethod(stageExtension->getMethodName(), stageProgram, stageExtension->getMethodParameters(), clearsOwnLayers,
+                                                    methodDescription, describeError)) {
+            addError("Node " + node->getDisplayName() + ": " + describeError);
             return false;
         }
-        if(clearsOwnLayers && !functionToCall.isCanClearOwnLayers()) {
-            addError("Node " + node->getDisplayName() + " is set to Method clears, but " + stageExtension->getMethodName() + " can't clear its own layers.");
-            return false;
-        }
-        functionToCall.setRenderTags(renderTags);
-        functionToCall.setCameraName(StringUtils::join(stageExtension->getCameraTags(), ","));
-        functionToCall.setRenderOrder(renderOrder);
-        functionToCall.setParameters(stageExtension->getMethodParameters());
-        functionToCall.setClearsOwnLayers(clearsOwnLayers);
-        stageInfo->addRenderMethod(functionToCall);
+        stageInfo->addMethod(methodDescription);
         if(stageInfo->stage->isBlendEnabled()) {
             stageInfo->setHighestPriority(stageInfo->getHighestPriority() + 1);//if 2 stage with same priority is present, we want blending one later
         }
@@ -1349,7 +1336,7 @@ void PipelineExtension::serialize(tinyxml2::XMLDocument &document, tinyxml2::XML
     graphicsExtensionElement->InsertEndChild(linearColorOutputElement);
 
     tinyxml2::XMLElement *colorTextureInputElement = document.NewElement("ColorTextureInput");
-    colorTextureInputElement->SetText(GraphicsPipeline::colorTextureInputName(colorTextureInput));
+    colorTextureInputElement->SetText(GraphicsPipelineLayout::colorTextureInputName(colorTextureInput));
     graphicsExtensionElement->InsertEndChild(colorTextureInputElement);
 /*
     std::map<std::string, std::shared_ptr<Texture>> usedTextures;
@@ -1376,9 +1363,9 @@ void PipelineExtension::serialize(tinyxml2::XMLDocument &document, tinyxml2::XML
 void PipelineExtension::deserialize(const std::string &fileName, tinyxml2::XMLElement *editorExtensionElement) {
     //missing means the baseline, same as GraphicsPipeline::deserialize
     tinyxml2::XMLElement *linearColorOutputElement = editorExtensionElement->FirstChildElement("LinearColorOutput");
-    linearColorOutput = GraphicsPipeline::parseLinearColorOutput(linearColorOutputElement == nullptr ? nullptr : linearColorOutputElement->GetText(), fileName);
+    linearColorOutput = GraphicsPipelineLayout::parseLinearColorOutput(linearColorOutputElement == nullptr ? nullptr : linearColorOutputElement->GetText(), fileName);
     tinyxml2::XMLElement *colorTextureInputElement = editorExtensionElement->FirstChildElement("ColorTextureInput");
-    colorTextureInput = GraphicsPipeline::parseColorTextureInput(colorTextureInputElement == nullptr ? nullptr : colorTextureInputElement->GetText(), fileName);
+    colorTextureInput = GraphicsPipelineLayout::parseColorTextureInput(colorTextureInputElement == nullptr ? nullptr : colorTextureInputElement->GetText(), fileName);
 
     tinyxml2::XMLElement *usedTexturesElement = editorExtensionElement->FirstChildElement("UsedTextures");
     if (usedTexturesElement == nullptr) {
@@ -1400,8 +1387,8 @@ void PipelineExtension::deserialize(const std::string &fileName, tinyxml2::XMLEl
     }
 }
 
-std::shared_ptr<GraphicsPipeline::StageInfo> PipelineExtension::findSharedStage(const Node *currentNode,
-                                                                          std::map<const Node *, std::shared_ptr<GraphicsPipeline::StageInfo>> &builtStages,
+std::shared_ptr<GraphicsPipelineLayout::StageInfo> PipelineExtension::findSharedStage(const Node *currentNode,
+                                                                          std::map<const Node *, std::shared_ptr<GraphicsPipelineLayout::StageInfo>> &builtStages,
                                                                           const std::vector<std::pair<std::set<const Node *>, std::set<const Node *>>> &dependencyGroups) {
     for (auto dependencyGroup:dependencyGroups) {
         if(dependencyGroup.second.find(currentNode) != dependencyGroup.second.end()) {

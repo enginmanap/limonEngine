@@ -21,7 +21,7 @@ class Node;
  */
 class OrderCorrectionRule {
 public:
-    typedef std::vector<std::pair<std::set<const Node*>, std::shared_ptr<GraphicsPipeline::StageInfo>>> OrderedStages;
+    typedef std::vector<std::pair<std::set<const Node*>, std::shared_ptr<GraphicsPipelineLayout::StageInfo>>> OrderedStages;
 
     virtual ~OrderCorrectionRule() = default;
 

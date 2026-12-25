@@ -1599,7 +1599,7 @@ void Editor::renderEditor(std::shared_ptr<GraphicsProgram> graphicsProgram) {
             // This is a pointer because otherwise it would be destroyed at process exit, which clashes with asset manager,
             // deleting the texture by ref count
             static ImGuiImageWrapper* wrapper = new ImGuiImageWrapper();
-            std::vector<std::shared_ptr<Texture>> allTextures = world->renderPipeline->getTextures();
+            std::vector<std::shared_ptr<Texture>> allTextures = world->renderPipeline->getLayout().getTextures();
             allTextures.emplace_back(previewRenderer->getBackgroundColorTexture());
             allTextures.emplace_back(previewRenderer->getBackgroundDepthTexture());
             allTextures.emplace_back(previewRenderer->getModelPreviewColorTexture());
@@ -3634,17 +3634,27 @@ void Editor::drawNodeEditor() {
     }
     if(this->pipelineExtension->isPipelineBuilt()) {
         if (ImGui::Button("Activate")) {
-            std::shared_ptr<GraphicsPipeline> builtRenderPipeline = this->pipelineExtension->handOverBuiltPipeline();//initialized when it becomes current
-            std::vector<LimonTypes::GenericParameter> empty;
-            handleId = world->apiAccessor->addTimedEventAPI(10000, true,
-                                        [&](const std::vector<LimonTypes::GenericParameter> &) {
-                                            world->activateRenderPipeline(world->renderPipelineBackup);
-                                            world->renderPipelineBackup = nullptr;
-                                            handleId = 0;
-                                        },
-                                        empty);
-            world->renderPipelineBackup = world->renderPipeline;
-            pendingCommands.push_back(EditorCommand::activatePipeline(builtRenderPipeline));
+            this->pipelineExtension->clearPipelineBuilt();
+            std::vector<std::string> loadErrors;
+            //what the last Save wrote, a world never runs a pipeline that isn't in a file
+            std::shared_ptr<GraphicsPipeline> builtRenderPipeline = GraphicsPipeline::deserialize(this->pipelineExtension->getFileName(), world->graphicsWrapper,
+                                                                                                  world->assetManager.get(), world->options, world->buildRenderMethods(), loadErrors);
+            if (builtRenderPipeline == nullptr) {
+                for (const std::string &loadError : loadErrors) {
+                    this->pipelineExtension->addError(loadError);
+                }
+            } else {//initialized when it becomes current
+                std::vector<LimonTypes::GenericParameter> empty;
+                handleId = world->apiAccessor->addTimedEventAPI(10000, true,
+                                            [&](const std::vector<LimonTypes::GenericParameter> &) {
+                                                world->activateRenderPipeline(world->renderPipelineBackup);
+                                                world->renderPipelineBackup = nullptr;
+                                                handleId = 0;
+                                            },
+                                            empty);
+                world->renderPipelineBackup = world->renderPipeline;
+                pendingCommands.push_back(EditorCommand::activatePipeline(builtRenderPipeline));
+            }
         }
     }
 
@@ -3927,19 +3937,19 @@ void Editor::collectKnownTags() {
 void Editor::extractPipelineStages(GraphicsPipeline &pipeline) {
     pipelineStageTags.clear();
     suggestedTags.clear();
-    const std::vector<GraphicsPipeline::StageInfo> &stages = pipeline.getStages();
+    const std::vector<GraphicsPipelineLayout::StageInfo> &stages = pipeline.getLayout().getStages();
     for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
-        const GraphicsPipeline::StageInfo &stageInfo = stages[stageIndex];
+        const GraphicsPipelineLayout::StageInfo &stageInfo = stages[stageIndex];
         if (stageInfo.renderTags.empty()) {
             continue;
         }
         PipelineStageTags stage;
         //each stage has its own shader pair, the fragment shader's folder names it
-        for (const RenderMethods::RenderMethod &renderMethod : stageInfo.renderMethods) {
-            if (renderMethod.getGlslProgram() == nullptr) {
+        for (const GraphicsPipelineLayout::RenderMethodDescription &method : stageInfo.methods) {
+            if (method.program == nullptr) {
                 continue;
             }
-            const std::string &programName = renderMethod.getGlslProgram()->getProgramName();
+            const std::string &programName = method.program->getProgramName();
             const size_t lastSeparator = programName.find_last_of('|');
             const std::string lastShader = programName.substr(lastSeparator == std::string::npos ? 0 : lastSeparator + 1);
             const size_t fileStart = lastShader.find_last_of('/');

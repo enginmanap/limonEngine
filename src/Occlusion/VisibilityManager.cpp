@@ -69,7 +69,7 @@ void VisibilityManager::addCamera(Camera* camera) {
     // tag map and produce no render lists (black scene). During the earliest construction the pipeline is
     // not loaded yet; onPipelineChange()+start() populate tags then.
     if (world->renderPipeline != nullptr) {
-        for (const auto& pipelineEntry : world->renderPipeline->getCameraTagToRenderTagSetMap()) {
+        for (const auto& pipelineEntry : world->renderPipeline->getLayout().getCameraTagToRenderTagSetMap()) {
             if (camera->hasTag(HashUtil::hashString(pipelineEntry.first))) {
                 for (const std::set<std::string>& tagSet : pipelineEntry.second) {
                     std::vector<uint64_t> hashList;
@@ -249,7 +249,7 @@ void VisibilityManager::resetCameraTagsFromPipeline(const std::map<std::string, 
 
 void VisibilityManager::resetTagsAndRefillCulling() {
     resetVisibilityBufferForRenderPipelineChange();
-    resetCameraTagsFromPipeline(world->renderPipeline->getCameraTagToRenderTagSetMap());
+    resetCameraTagsFromPipeline(world->renderPipeline->getLayout().getCameraTagToRenderTagSetMap());
     fillVisibleObjectsUsingTags();
 }
 
