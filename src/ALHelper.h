@@ -95,7 +95,10 @@ private:
         uint32_t soundID;
         std::shared_ptr<SoundAsset> asset;
         uint64_t sampleCountToPlay = 0;
-        ALuint source = 0;
+        uint64_t startSample = 0;//where the queued data starts, without a source where to continue. Counts each channel like the asset
+        //what plays it in OpenAL. There are only 256 and paused ones count, so a paused sound has none (0). Otherwise the
+        //worlds a world switch leaves paused would use them up, and new sounds wouldn't play
+        ALuint alSource = 0;
         ALenum format = AL_FORMAT_STEREO16;
         ALuint buffers[NUM_BUFFERS];
         float gain = 1.0f; //normalized 0..1 (per-source); multiplied by channel and master gain on apply
@@ -114,6 +117,7 @@ private:
         float fadeDurationMs = 0.0f;
         bool stopAtFadeEnd = false; //when a fade-out completes, stop (and unloop) the source so it gets cleaned up
         bool isFinished();
+        void deleteSource();
         PlayingSound(uint32_t id): soundID(id) {};
 
         ~PlayingSound();
@@ -204,15 +208,16 @@ private:
     /** Single choke point for writing AL_GAIN: combines per-source, channel and master gain. */
     void applyEffectiveGain(PlayingSound &sound);
 
-    bool startPlay(std::unique_ptr<PlayingSound> &sound);
+    bool startPlay(std::unique_ptr<PlayingSound> &sound);//from its startSample
 
-    static void playSource(const PlayingSound &sound);//only one that is paused or never started
+    static void releaseSource(PlayingSound &sound);//startPlay continues where it was
 
     PlayingSound* findSound(uint32_t soundID);
 
     void refreshBuffers(std::unique_ptr<PlayingSound> &sound);//this method updates some of the values of parameter
 
-    static void queueNextData(std::unique_ptr<PlayingSound> &sound, ALuint buffer);
+    static constexpr uint32_t FADE_IN_FRAME_COUNT = 64;//OpenAL fades a paused source out over the same
+    static void queueNextData(std::unique_ptr<PlayingSound> &sound, ALuint buffer, bool isFadedIn = false);
 
     static bool logError(const char* operation);//true if there was one
 
@@ -290,19 +295,24 @@ private:
         if(sound == nullptr) {
             return;
         }
+        if(sound->alSource == 0) {//startPlay applies them
+            sound->isPositionRelative = isCameraRelative;
+            sound->position = soundPosition;
+            return;
+        }
         if(isCameraRelative != sound->isPositionRelative) {
             if (isCameraRelative) {
-                alSourcei(sound->source, AL_SOURCE_RELATIVE, AL_TRUE);
+                alSourcei(sound->alSource, AL_SOURCE_RELATIVE, AL_TRUE);
             } else {
-                alSourcei(sound->source, AL_SOURCE_RELATIVE, AL_FALSE);
+                alSourcei(sound->alSource, AL_SOURCE_RELATIVE, AL_FALSE);
             }
             sound->isPositionRelative = isCameraRelative;
         }
 
         if(sound->position != soundPosition) {
-            alSource3f(sound->source, AL_POSITION, soundPosition.x, soundPosition.y, soundPosition.z);
+            alSource3f(sound->alSource, AL_POSITION, soundPosition.x, soundPosition.y, soundPosition.z);
 
-            alSource3f(sound->source, AL_VELOCITY, soundPosition.x - sound->position.x,
+            alSource3f(sound->alSource, AL_VELOCITY, soundPosition.x - sound->position.x,
                        soundPosition.y - sound->position.y,
                        soundPosition.z - sound->position.z);
             sound->position = soundPosition;
