@@ -152,6 +152,8 @@ private:
 
     bool startPlay(std::unique_ptr<PlayingSound> &sound);
 
+    static void playSource(const PlayingSound &sound);//only one that is paused or never started
+
     PlayingSound* findSound(uint32_t soundID);
 
     bool refreshBuffers(std::unique_ptr<PlayingSound> &sound);//this method updates some of the values of parameter

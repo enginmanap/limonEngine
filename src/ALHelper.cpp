@@ -89,7 +89,7 @@ int ALHelper::soundManager() {
         } else if(resumed) {
             for (auto iterator = playingSounds.begin(); iterator != playingSounds.end();++iterator) {
                 if(!iterator->second->stopped && !iterator->second->paused) {//don't start stopped sounds.
-                    alSourcePlay(iterator->second->source);
+                    playSource(*iterator->second);
                 }
             }
             running = true;
@@ -109,6 +109,10 @@ int ALHelper::soundManager() {
             }
             for (auto iterator = playingSounds.begin(); iterator != playingSounds.end();) {
                 std::unique_ptr<PlayingSound> &temp = (*iterator).second;
+                if(temp->paused && !temp->stopped) {//it can look finished, its source may have never started or ran out right before the pause
+                    ++iterator;
+                    continue;
+                }
                 ALint state;
                 alGetSourcei(temp->source, AL_SOURCE_STATE, &state);
                 if(state == AL_STOPPED && !temp->looped) {
@@ -227,7 +231,9 @@ void ALHelper::applyPause(uint32_t soundID) {
 void ALHelper::applyResume(uint32_t soundID) {
     if(playingSounds.find(soundID) != playingSounds.end()) {
         std::unique_ptr<PlayingSound>& sound = playingSounds[soundID];
-        alSourcePlay(sound->source);
+        if(running) {//otherwise resumePlay plays it
+            playSource(*sound);
+        }
         sound->paused = false;
         ALenum error;
         if ((error = alGetError()) != AL_NO_ERROR) {
@@ -240,6 +246,14 @@ void ALHelper::applyResume(uint32_t soundID) {
                 break;
             }
         }
+    }
+}
+
+void ALHelper::playSource(const PlayingSound &sound) {
+    ALint state;
+    alGetSourcei(sound.source, AL_SOURCE_STATE, &state);
+    if(state == AL_PAUSED || state == AL_INITIAL) {//play on a playing source starts it again from the beginning, on one that ran out too
+        alSourcePlay(sound.source);
     }
 }
 
@@ -272,8 +286,13 @@ uint32_t ALHelper::play(std::shared_ptr<SoundAsset> soundAsset, bool looped, flo
 
 bool ALHelper::startPlay(std::unique_ptr<PlayingSound> &sound) {
 
-    alGenBuffers(NUM_BUFFERS, sound->buffers);
     alGenSources(1, &sound->source);
+    if(alGetError() != AL_NO_ERROR) {//OpenAL has 256 by default
+        std::cerr << "Audio source creation failed, too many sounds are playing!" << std::endl;
+        sound->source = 0;
+        return false;
+    }
+    alGenBuffers(NUM_BUFFERS, sound->buffers);
 
     applyEffectiveGain(*sound);
     alSourcef(sound->source, AL_REFERENCE_DISTANCE, sound->referenceDistance);
@@ -377,20 +396,9 @@ ALHelper::PlayingSound::~PlayingSound() {
     if(source != 0) { //if 0 it means requested and removed before start playing
         alSourceStop(source);
         ALenum error;
-        ALint val = 0;
-        ALuint tempBuffers[NUM_BUFFERS];
-
-        alGetSourcei(source, AL_BUFFERS_PROCESSED, &val);
+        alSourcei(source, AL_BUFFER, 0);//takes all buffers out, one that never played has none processed to unqueue
         if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Error querying processed buffers before delete! " << alGetString(error) << std::endl;
-            val = 0; //don't trust it, nothing to unqueue safely
-        }
-
-        if (val > 0) {
-            alSourceUnqueueBuffers(source, val, tempBuffers);
-            if ((error = alGetError()) != AL_NO_ERROR) {
-                std::cerr << "Error sound source unqueue before delete! " << alGetString(error) << std::endl;
-            }
+            std::cerr << "Error taking buffers out of the source before delete! " << alGetString(error) << std::endl;
         }
 
         alDeleteBuffers(NUM_BUFFERS, buffers);
