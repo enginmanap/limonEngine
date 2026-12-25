@@ -13,7 +13,6 @@
 #include "GameObjects/GameObject.h"
 
 class Material;
-class GraphicsPipeline;
 
 //applied at the start of the next tick, so objects are named by ID, never by pointer: it may be gone by then.
 //Only the named constructors build one, each kind fills its own fields and some fields mean different things per kind
@@ -40,6 +39,8 @@ struct EditorCommand {
         SET_AI,
         SET_MASS,
         ACTIVATE_PIPELINE,
+        KEEP_PIPELINE,
+        REVERT_PIPELINE,
         ALTER_MESH_MATERIAL,
         REVERT_ALTERED_MATERIAL,
         RESET_MODEL_MATERIALS,
@@ -68,7 +69,6 @@ struct EditorCommand {
     bool recursive = false;//copy: the children too
     bool looped = false;//GUI animation
     bool select = false;//add, copy: pick the new object once it is in the world
-    std::shared_ptr<GraphicsPipeline> pipeline;//activate pipeline
     std::shared_ptr<Material> material;//switch: the new one, revert: the altered copy, reseat: the override
     std::shared_ptr<Material> sourceMaterial;//revert only
     std::shared_ptr<const Material> baseMaterial;//reseat only
@@ -244,10 +244,19 @@ struct EditorCommand {
         return command;
     }
 
-    static EditorCommand activatePipeline(const std::shared_ptr<GraphicsPipeline> &pipeline) {
-        EditorCommand command(Kind::ACTIVATE_PIPELINE);
-        command.pipeline = pipeline;
+    //the scratch file. The editor draws inside the pipeline, changing it on the click would delete the stages being drawn
+    static EditorCommand activatePipeline() {
+        return EditorCommand(Kind::ACTIVATE_PIPELINE);
+    }
+
+    static EditorCommand keepPipeline(const std::string &pipelineFile) {
+        EditorCommand command(Kind::KEEP_PIPELINE);
+        command.path = pipelineFile;
         return command;
+    }
+
+    static EditorCommand revertPipeline() {
+        return EditorCommand(Kind::REVERT_PIPELINE);
     }
 
     static EditorCommand alterMeshMaterial(uint32_t modelID, int32_t meshIndex) {

@@ -244,6 +244,7 @@ public:
 
     std::weak_ptr<GraphicsPipeline> fallbackPipeline;//editor only pipeline the world fell back to, reasons are shown while it is the one rendering
     std::vector<std::string> fallbackReasons;
+    long pipelineTrialTimerID = 0;//0 is no trial, the Keep or Revert popup is open while there is one
 
     Editor(World* world);
     ~Editor();

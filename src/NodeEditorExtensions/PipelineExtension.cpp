@@ -17,6 +17,7 @@
 #include "limonAPI/Graphics/GraphicsProgram.h"
 #include "Material.h"
 #include "Utils/StringUtils.hpp"
+#include "LimonFileSystem.h"
 
 
 PipelineExtension::PipelineExtension(GraphicsInterface *graphicsWrapper, GenerateEditorElementsCallback generateEditorElementsForParameters, std::shared_ptr<GraphicsPipeline> currentGraphicsPipeline, std::shared_ptr<AssetManager> assetManager, OptionsUtil::Options* options,
@@ -168,16 +169,28 @@ void PipelineExtension::drawDetailPane(NodeGraph* nodeGraph, const std::vector<c
     ImGui::SameLine();
     {
         static bool showVerify = false;
-        if (ImGui::Button("Save")) {
+        const bool activateClicked = ImGui::Button("Activate");
+        ImGui::SameLine();
+        const bool saveClicked = ImGui::Button("Save");
+        if (activateClicked && LimonFileSystem::normalizePath(fileName) == LimonFileSystem::normalizePath(SCRATCH_FILE_NAME)) {
+            addError(std::string(SCRATCH_FILE_NAME) + " is overwritten by every Activate, enter the file name Keep should save to.");
+        } else if (activateClicked || saveClicked) {
+            orderingToActivate = activateClicked;
             orderedStages.clear();
             if(!isNodeGraphValid()) {
-                saveRenderPipelineFile(nodeGraph, nullptr);
-                pipelineBuilt = false;//Activate loads the file, which has no pipeline now
-                addError("Node graph is not valid, saved without a pipeline. It can't be rendered with until it builds.");
+                if (orderingToActivate) {
+                    addError("Node graph is not valid, it can't be activated.");
+                } else {
+                    saveRenderPipelineFile(fileName, nodeGraph, nullptr);
+                    addError("Node graph is not valid, saved without a pipeline. It can't be rendered with until it builds.");
+                }
             } else if(!buildRenderPipelineStages(nodes, orderedStages)) {
-                saveRenderPipelineFile(nodeGraph, nullptr);
-                pipelineBuilt = false;
-                addError("Build failed, saved without a pipeline. It can't be rendered with until it builds.");
+                if (orderingToActivate) {
+                    addError("Build failed, it can't be activated.");
+                } else {
+                    saveRenderPipelineFile(fileName, nodeGraph, nullptr);
+                    addError("Build failed, saved without a pipeline. It can't be rendered with until it builds.");
+                }
             } else {
                 showVerify = true;
                 ImVec2 center = ImGui::GetMainViewport()->GetCenter();
@@ -237,14 +250,19 @@ void PipelineExtension::drawDetailPane(NodeGraph* nodeGraph, const std::vector<c
                     ImGui::GetWindowDrawList()->AddRectFilled(p_min, p_max, newColor);
                     draw_list->ChannelsMerge();
                 }
-                if(ImGui::Button("Save with this order")) {
+                if(ImGui::Button(orderingToActivate ? "Activate with this order" : "Save with this order")) {
                     GraphicsPipelineLayout* builtLayout = combineStagesToLayout();
-                    if (builtLayout == nullptr) {
-                        addError("Pipeline can't be used on this GPU, saved without a pipeline.");
+                    if (!orderingToActivate) {
+                        if (builtLayout == nullptr) {
+                            addError("Pipeline can't be used on this GPU, saved without a pipeline.");
+                        }
+                        saveRenderPipelineFile(fileName, nodeGraph, builtLayout);
+                    } else if (builtLayout == nullptr) {
+                        addError("Pipeline can't be used on this GPU, it can't be activated.");
+                    } else {
+                        scratchFileReady = saveRenderPipelineFile(SCRATCH_FILE_NAME, nodeGraph, builtLayout);
                     }
-                    bool saved = saveRenderPipelineFile(nodeGraph, builtLayout);
-                    pipelineBuilt = saved && builtLayout != nullptr;
-                    delete builtLayout;//the file is what Activate loads, the stages it shares stay with the graph
+                    delete builtLayout;//a world loads the file, the stages it shares stay with the graph
                     showVerify = false;
                 }
                 ImGui::SameLine();
@@ -269,7 +287,7 @@ void PipelineExtension::drawDetailPane(NodeGraph* nodeGraph, const std::vector<c
     messages.clear();
 }
 
-bool PipelineExtension::saveRenderPipelineFile(NodeGraph* nodeGraph, const GraphicsPipelineLayout* layout) {
+bool PipelineExtension::saveRenderPipelineFile(const std::string &targetFile, NodeGraph* nodeGraph, const GraphicsPipelineLayout* layout) {
     //graph and the pipeline built from it go in one file, so they can't drift apart
     tinyxml2::XMLDocument document;
     tinyxml2::XMLElement* renderPipelineElement = document.NewElement("RenderPipeline");
@@ -278,11 +296,13 @@ bool PipelineExtension::saveRenderPipelineFile(NodeGraph* nodeGraph, const Graph
     if (layout != nullptr) {
         layout->serialize(document, renderPipelineElement, options);
     }
-    if (document.SaveFile(fileName) != tinyxml2::XML_SUCCESS) {
-        addError(std::string("Saving to ") + fileName + " failed: " + document.ErrorName());
+    if (document.SaveFile(targetFile.c_str()) != tinyxml2::XML_SUCCESS) {
+        addError("Saving to " + targetFile + " failed: " + document.ErrorName());
         return false;
     }
-    addMessage(std::string(layout != nullptr ? "Saved graph and pipeline to " : "Saved graph to ") + fileName);
+    if (targetFile != SCRATCH_FILE_NAME) {//or it reads as if the user's file was saved
+        addMessage((layout != nullptr ? "Saved graph and pipeline to " : "Saved graph to ") + targetFile);
+    }
     return true;
 }
 
@@ -1361,7 +1381,7 @@ void PipelineExtension::serialize(tinyxml2::XMLDocument &document, tinyxml2::XML
 }
 
 void PipelineExtension::deserialize(const std::string &fileName, tinyxml2::XMLElement *editorExtensionElement) {
-    //missing means the baseline, same as GraphicsPipeline::deserialize
+    //missing means the baseline, same as GraphicsPipelineLayout::deserialize
     tinyxml2::XMLElement *linearColorOutputElement = editorExtensionElement->FirstChildElement("LinearColorOutput");
     linearColorOutput = GraphicsPipelineLayout::parseLinearColorOutput(linearColorOutputElement == nullptr ? nullptr : linearColorOutputElement->GetText(), fileName);
     tinyxml2::XMLElement *colorTextureInputElement = editorExtensionElement->FirstChildElement("ColorTextureInput");

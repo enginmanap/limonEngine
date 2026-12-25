@@ -2967,8 +2967,46 @@ void Editor::applyPendingCommands() {
             case EditorCommand::Kind::SET_MASS:
                 api->changeModelMass(command.objectID, command.mass);
                 break;
-            case EditorCommand::Kind::ACTIVATE_PIPELINE:
-                world->activateRenderPipeline(command.pipeline);
+            case EditorCommand::Kind::ACTIVATE_PIPELINE: {
+                std::vector<std::string> loadErrors;
+                std::shared_ptr<GraphicsPipeline> newPipeline = GraphicsPipeline::deserialize(PipelineExtension::SCRATCH_FILE_NAME, world->graphicsWrapper, world->assetManager.get(),
+                                                                                              world->options, world->buildRenderMethods(), loadErrors);
+                if (newPipeline == nullptr) {
+                    for (const std::string &loadError : loadErrors) {
+                        this->pipelineExtension->addError(loadError);
+                    }
+                    break;
+                }
+                world->renderPipelineBackup = world->renderPipeline;
+                world->activateRenderPipeline(newPipeline);
+                pipelineTrialTimerID = api->addTimedEventAPI(10000, true,
+                                                             [this](const std::vector<LimonTypes::GenericParameter> &) {
+                                                                 pendingCommands.push_back(EditorCommand::revertPipeline());
+                                                                 pipelineTrialTimerID = 0;
+                                                             },
+                                                             std::vector<LimonTypes::GenericParameter>());
+            }
+                break;
+            case EditorCommand::Kind::KEEP_PIPELINE:
+            case EditorCommand::Kind::REVERT_PIPELINE: {
+                std::shared_ptr<GraphicsPipeline> oldPipeline = world->renderPipelineBackup;
+                world->renderPipelineBackup = nullptr;
+                if (command.kind == EditorCommand::Kind::KEEP_PIPELINE) {
+                    std::string content;
+                    bool isWritten = LimonFileSystem::readFile(PipelineExtension::SCRATCH_FILE_NAME, content);
+                    if (isWritten) {
+                        std::ofstream pipelineFile(command.path, std::ios::binary);
+                        pipelineFile << content;
+                        pipelineFile.close();
+                        isWritten = !pipelineFile.fail();
+                    }
+                    if (isWritten) {
+                        break;//the running one is what we just saved
+                    }
+                    this->pipelineExtension->addError("Couldn't save to " + command.path + ", went back to the previous pipeline. The activated one is in " + PipelineExtension::SCRATCH_FILE_NAME);
+                }
+                world->activateRenderPipeline(oldPipeline);
+            }
                 break;
             case EditorCommand::Kind::ALTER_MESH_MATERIAL:
                 if (alteredMaterialEdit.material != nullptr && alteredMaterialEdit.objectID == command.objectID &&
@@ -3594,7 +3632,7 @@ void Editor::drawNodeEditor() {
     //shown while the fallback is what renders: Keep or the API replacing it hides this, Revert brings it back
     if (!this->fallbackPipeline.expired() && this->fallbackPipeline.lock() == world->renderPipeline) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
-        ImGui::TextUnformatted("No render pipeline could be used, only the editor is rendered. Save a graph that builds and activate it.");
+        ImGui::TextUnformatted("No render pipeline could be used, only the editor is rendered. Activate a graph that builds and keep it.");
         for (const std::string &reason : this->fallbackReasons) {
             ImGui::TextUnformatted(reason.c_str());
         }
@@ -3604,58 +3642,36 @@ void Editor::drawNodeEditor() {
     if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !ImGui::GetIO().WantTextInput) {
         this->nodeGraph->deleteSelectedNode();
     }
-    static long handleId = 0;
-    if (handleId != 0) {
+    if (pipelineTrialTimerID != 0) {
         ImGui::OpenPopup("Keep pipeline active");
     }
     if (ImGui::BeginPopupModal("Keep pipeline active", NULL, ImGuiWindowFlags_AlwaysAutoResize))
     {
-        if(handleId == 0) {
+        if(pipelineTrialTimerID == 0) {
             ImGui::CloseCurrentPopup();
         }
-        ImGui::Text("Do you want to keep the pipeline active?\n\nIt will revert automatically in 10 seconds.");
+        ImGui::Text("Do you want to keep the pipeline active?\n\nKeep saves it to %s.\nIt will revert automatically in 10 seconds.", this->pipelineExtension->getFileName().c_str());
         ImGui::Separator();
 
         if (ImGui::Button("Keep", ImVec2(120, 0))) {
-            world->apiAccessor->cancelTimedEventAPI(handleId);
-            handleId = 0;
+            world->apiAccessor->cancelTimedEventAPI(pipelineTrialTimerID);
+            pendingCommands.push_back(EditorCommand::keepPipeline(this->pipelineExtension->getFileName()));
+            pipelineTrialTimerID = 0;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
         if (ImGui::Button("Revert", ImVec2(120, 0))) {
-            world->apiAccessor->cancelTimedEventAPI(handleId);
-            pendingCommands.push_back(EditorCommand::activatePipeline(world->renderPipelineBackup));
-            world->renderPipelineBackup = nullptr;
-            handleId = 0;
+            world->apiAccessor->cancelTimedEventAPI(pipelineTrialTimerID);
+            pendingCommands.push_back(EditorCommand::revertPipeline());
+            pipelineTrialTimerID = 0;
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }
-    if(this->pipelineExtension->isPipelineBuilt()) {
-        if (ImGui::Button("Activate")) {
-            this->pipelineExtension->clearPipelineBuilt();
-            std::vector<std::string> loadErrors;
-            //what the last Save wrote, a world never runs a pipeline that isn't in a file
-            std::shared_ptr<GraphicsPipeline> builtRenderPipeline = GraphicsPipeline::deserialize(this->pipelineExtension->getFileName(), world->graphicsWrapper,
-                                                                                                  world->assetManager.get(), world->options, world->buildRenderMethods(), loadErrors);
-            if (builtRenderPipeline == nullptr) {
-                for (const std::string &loadError : loadErrors) {
-                    this->pipelineExtension->addError(loadError);
-                }
-            } else {//initialized when it becomes current
-                std::vector<LimonTypes::GenericParameter> empty;
-                handleId = world->apiAccessor->addTimedEventAPI(10000, true,
-                                            [&](const std::vector<LimonTypes::GenericParameter> &) {
-                                                world->activateRenderPipeline(world->renderPipelineBackup);
-                                                world->renderPipelineBackup = nullptr;
-                                                handleId = 0;
-                                            },
-                                            empty);
-                world->renderPipelineBackup = world->renderPipeline;
-                pendingCommands.push_back(EditorCommand::activatePipeline(builtRenderPipeline));
-            }
-        }
+    if(this->pipelineExtension->isScratchFileReady()) {
+        this->pipelineExtension->clearScratchFileReady();
+        pendingCommands.push_back(EditorCommand::activatePipeline());
     }
 
     //the file name field next to Save in the detail pane is what Load reads

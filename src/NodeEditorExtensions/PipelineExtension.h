@@ -28,6 +28,7 @@ public:
     static constexpr const char* SCREEN_COLOR_TEXTURE_NAME = "Screen";
     static constexpr const char* SCREEN_DEPTH_TEXTURE_NAME = "ScreenDepth";
     static constexpr const char* IGNORED_TEXTURE_NAME = "Ignored"; //pick for a declared output you don't need, unset fails the build
+    static constexpr const char* SCRATCH_FILE_NAME = "./Engine/scratch_renderPipeline.xml";//every Activate overwrites it, Keep copies it to the real file
 
 private:
     Texture::TextureInfo currentTextureInfo;
@@ -48,7 +49,8 @@ private:
 
     static inline const SkyAfterOpaqueBeforeBlendRule skyRule;
     static inline const std::vector<const OrderCorrectionRule*> orderCorrectionRules = {&skyRule};//new rules are added here, they run in this order
-    bool pipelineBuilt = false;
+    bool scratchFileReady = false;//the editor queues its activation and clears this
+    bool orderingToActivate = false;//what the order popup was opened for, Activate or Save
     bool nodeGraphValid = true; //if there are nodes that are unknown, then we can't build.
     bool linearColorOutput = false;//goes to the built pipeline, GraphicsPipeline::isLinearColorOutput
     GraphicsPipelineLayout::ColorTextureInput colorTextureInput = GraphicsPipelineLayout::ColorTextureInput::Encoded;
@@ -73,8 +75,8 @@ private:
                     const std::vector<std::pair<std::set<const Node *>, std::set<const Node *>>> &dependencyGroups);
 
     void drawTextureSettings();
-    //pipeline nullptr saves the graph alone, that file can be loaded but not rendered with
-    bool saveRenderPipelineFile(NodeGraph* nodeGraph, const GraphicsPipelineLayout* layout);
+    //layout nullptr saves the graph alone, that file can be loaded but not rendered with
+    bool saveRenderPipelineFile(const std::string &targetFile, NodeGraph* nodeGraph, const GraphicsPipelineLayout* layout);
 
 public:
     PipelineExtension(GraphicsInterface *graphicsWrapper, GenerateEditorElementsCallback generateEditorElementsForParameters, std::shared_ptr<GraphicsPipeline> currentGraphicsPipeline, std::shared_ptr<AssetManager> assetManager, OptionsUtil::Options* options,
@@ -173,13 +175,13 @@ public:
         this->messages.emplace_back(message);
     }
 
-    //true after a Save that built, Activate loads what that Save wrote
-    bool isPipelineBuilt() const {
-        return pipelineBuilt;
+    //true once Activate wrote a graph that built
+    bool isScratchFileReady() const {
+        return scratchFileReady;
     }
 
-    void clearPipelineBuilt() {
-        pipelineBuilt = false;
+    void clearScratchFileReady() {
+        scratchFileReady = false;
     }
 
     bool isNodeGraphValid() const {

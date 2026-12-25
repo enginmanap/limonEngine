@@ -5,5 +5,8 @@
 cmake-build-*/
 
 
+# what Activate in the pipeline editor tries
+Engine/scratch_renderPipeline.xml
+
 # debugging material kept between sessions, never committed
 future-use/
