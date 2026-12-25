@@ -39,7 +39,13 @@ void ALHelper::applyCommands() {
     commandLock.unlock();
     for (Command &command : commandsToApply) {
         switch (command.type) {
-            case Command::Type::PLAY:               playRequests.push_back(std::move(command.sound)); break;
+            case Command::Type::PLAY:
+                if(startPlay(command.sound)) {
+                    playingSounds[command.soundID] = std::move(command.sound);
+                } else {
+                    endedSounds.push_back(command.soundID);
+                }
+                break;
             case Command::Type::STOP:               applyStop(command.soundID); break;
             case Command::Type::PAUSE:              applyPause(command.soundID); break;
             case Command::Type::RESUME:             applyResume(command.soundID); break;
@@ -53,128 +59,44 @@ void ALHelper::applyCommands() {
             case Command::Type::SET_DISTANCE_MODEL: applyDistanceModel(command.distanceModel); break;
             case Command::Type::SET_LISTENER:       applyListenerPositionAndOrientation(command.position, command.front, command.up); break;
             case Command::Type::PAUSE_ALL:
-                paused = true;
-                resumed = false;//both can come in one go, the last one counts
+                allPaused = true;
+                for (auto iterator = playingSounds.begin(); iterator != playingSounds.end();++iterator) {
+                    alSourcePause(iterator->second->source);
+                }
                 break;
             case Command::Type::RESUME_ALL:
-                resumed = true;
-                if(running) {
-                    paused = false;//the pause before it wasn't applied yet
+                allPaused = false;
+                for (auto iterator = playingSounds.begin(); iterator != playingSounds.end();++iterator) {
+                    if(!iterator->second->paused) {
+                        playSource(*iterator->second);
+                    }
                 }
                 break;
             case Command::Type::QUIT:
                 running = false;
-                paused = false;
                 return;
         }
     }
 }
 
 int ALHelper::soundManager() {
-    std::vector<uint32_t> endedSounds;
     while(true) {
         applyCommands();
-        if(!running && !paused) {
+        if(!running) {
             break;
         }
         //we sample the deltaMs here so if sound is fading out and pause is called, it will not corrupt
         uint32_t now = (uint32_t)SDL3Helper::getTicks();
         float deltaMs = (float)(now - lastFadeSampleTime);
         lastFadeSampleTime = now;
-        if(paused && running) { //the first cycle after pause request
-            for (auto iterator = playingSounds.begin(); iterator != playingSounds.end();++iterator) {
-                alSourcePause(iterator->second->source);
-            }
-            running = false;
-        } else if(resumed) {
-            for (auto iterator = playingSounds.begin(); iterator != playingSounds.end();++iterator) {
-                if(!iterator->second->stopped && !iterator->second->paused) {//don't start stopped sounds.
-                    playSource(*iterator->second);
-                }
-            }
-            running = true;
-            paused = false;
-            resumed = false;
-        } else if(running) {
-            if (playRequests.size() > 0) {
-                for (size_t i = 0; i < playRequests.size(); ++i) {
-                    std::unique_ptr<PlayingSound> &sound = playRequests.at(i);
-                    if (startPlay(sound)) {
-                        playingSounds[sound->soundID] = std::move(sound);
-                    } else {
-                        endedSounds.push_back(sound->soundID);
-                    }
-                }
-                playRequests.clear();//moving should invalidate, so I don't remove one by one
-            }
+        if(!allPaused) {
             for (auto iterator = playingSounds.begin(); iterator != playingSounds.end();) {
                 std::unique_ptr<PlayingSound> &temp = (*iterator).second;
-                if(temp->paused && !temp->stopped) {//it can look finished, its source may have never started or ran out right before the pause
+                if(temp->paused || updateSound(temp, deltaMs)) {//a paused one can look finished, its source may have never started or ran out right before the pause
                     ++iterator;
-                    continue;
-                }
-                ALint state;
-                alGetSourcei(temp->source, AL_SOURCE_STATE, &state);
-                if(state == AL_STOPPED && !temp->looped) {
+                } else {
                     endedSounds.push_back(temp->soundID);
                     iterator = playingSounds.erase(iterator);
-                } else if (temp->isFinished()) {
-                    if (temp->looped) {
-                        alSourceStop(temp->source);
-                        ALuint buffers[NUM_BUFFERS];
-                        ALint val;
-                        ALenum error;
-
-                        alGetSourcei(temp->source, AL_BUFFERS_PROCESSED, &val);
-                        alSourceUnqueueBuffers(temp->source, val, buffers);
-                        if ((error = alGetError()) != AL_NO_ERROR) {
-                            std::cerr << "Loop audio buffer data failed!" << alGetString(error) << std::endl;
-                        }
-
-                        temp->sampleCountToPlay = temp->asset->getSampleCount();
-                        temp->nextDataToBuffer = temp->asset->getSoundData();
-
-                        for (uint32_t i = 0; i < NUM_BUFFERS; ++i) {
-                            uint32_t currentPlaySize = std::min((uint64_t) temp->sampleCountToPlay,
-                                                                (uint64_t) BUFFER_ELEMENT_COUNT);
-                            temp->sampleCountToPlay = temp->sampleCountToPlay - currentPlaySize;
-                            alBufferData(temp->buffers[i], temp->format, temp->nextDataToBuffer,
-                                         currentPlaySize * sizeof(int16_t), temp->asset->getSampleRate());
-                            temp->nextDataToBuffer = temp->nextDataToBuffer + currentPlaySize;
-                            if ((error = alGetError()) != AL_NO_ERROR) {
-                                std::cerr << "Loop audio buffer data failed!" << alGetString(error) << std::endl;
-                            }
-                        }
-                        alSourceQueueBuffers(temp->source, NUM_BUFFERS, temp->buffers);
-                        alSourcePlay(temp->source);
-                        iterator++;
-                    } else {//non looped finished sound
-                        endedSounds.push_back(temp->soundID);
-                        iterator = playingSounds.erase(iterator);
-
-
-                    }
-                } else {
-                    // when world pauses, this thread doesn't pause, so we have to hold the sound
-                    if(temp->fadeDurationMs > 0.0f && !temp->paused) {
-                        temp->fadeElapsedMs += deltaMs;
-                        float t = temp->fadeElapsedMs / temp->fadeDurationMs;
-                        if(t >= 1.0f) {
-                            t = 1.0f;
-                        }
-                        temp->gain = temp->fadeFrom + (temp->fadeTarget - temp->fadeFrom) * t;
-                        applyEffectiveGain(*temp);
-                        if(t >= 1.0f) {
-                            temp->fadeDurationMs = 0.0f;
-                            if(temp->stopAtFadeEnd) {
-                                temp->looped = false; //ensure the finished/erase path below picks it up
-                                alSourceStop(temp->source);
-                                temp->stopped = true;
-                            }
-                        }
-                    }
-                    refreshBuffers(temp);
-                    ++iterator;
                 }
             }
         }
@@ -189,63 +111,68 @@ int ALHelper::soundManager() {
     return 0;
 }
 
-void ALHelper::applyStop(uint32_t soundID) {
-    if(playingSounds.find(soundID) != playingSounds.end()) {
-        std::unique_ptr<PlayingSound>& sound = playingSounds[soundID];
-        sound->looped = false;
-        alSourceStop(sound->source);
-        sound->stopped = true;
-        ALenum error;
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Stop source failed! " << alGetString(error) << std::endl;
+bool ALHelper::updateSound(std::unique_ptr<PlayingSound> &temp, float deltaMs) {
+    if (temp->isFinished()) {
+        if (!temp->looped) {
+            return false;
         }
-    } else {
-        for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
-            if((*request)->soundID == soundID) {
-                this->playRequests.erase(request);
-                break;
+        alSourceStop(temp->source);
+        ALuint buffers[NUM_BUFFERS];
+        ALint val;
+
+        alGetSourcei(temp->source, AL_BUFFERS_PROCESSED, &val);
+        alSourceUnqueueBuffers(temp->source, val, buffers);
+        logError("Loop audio unqueue");
+
+        temp->sampleCountToPlay = temp->asset->getSampleCount();
+        temp->nextDataToBuffer = temp->asset->getSoundData();
+
+        for (uint32_t i = 0; i < NUM_BUFFERS; ++i) {
+            queueNextData(temp, temp->buffers[i]);
+        }
+        alSourcePlay(temp->source);
+        return true;
+    }
+    if(temp->fadeDurationMs > 0.0f) {
+        temp->fadeElapsedMs += deltaMs;
+        float t = temp->fadeElapsedMs / temp->fadeDurationMs;
+        if(t >= 1.0f) {
+            t = 1.0f;
+        }
+        temp->gain = temp->fadeFrom + (temp->fadeTarget - temp->fadeFrom) * t;
+        applyEffectiveGain(*temp);
+        if(t >= 1.0f) {
+            temp->fadeDurationMs = 0.0f;
+            if(temp->stopAtFadeEnd) {
+                return false;
             }
         }
     }
+    refreshBuffers(temp);
+    return true;
+}
+
+void ALHelper::applyStop(uint32_t soundID) {
+    playingSounds.erase(soundID);//its destructor stops the source
 }
 
 void ALHelper::applyPause(uint32_t soundID) {
-    if(playingSounds.find(soundID) != playingSounds.end()) {
-        std::unique_ptr<PlayingSound>& sound = playingSounds[soundID];
+    PlayingSound* sound = findSound(soundID);
+    if(sound != nullptr) {
         alSourcePause(sound->source);
         sound->paused = true;
-        ALenum error;
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Pause source failed! " << alGetString(error) << std::endl;
-        }
-    } else {
-        for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
-            if((*request)->soundID == soundID) {
-                (*request)->paused = true;
-                break;
-            }
-        }
+        logError("Pause source");
     }
 }
 
 void ALHelper::applyResume(uint32_t soundID) {
-    if(playingSounds.find(soundID) != playingSounds.end()) {
-        std::unique_ptr<PlayingSound>& sound = playingSounds[soundID];
-        if(running) {//otherwise resumePlay plays it
+    PlayingSound* sound = findSound(soundID);
+    if(sound != nullptr) {
+        if(!allPaused) {//otherwise resumePlay plays it
             playSource(*sound);
         }
         sound->paused = false;
-        ALenum error;
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Pause source failed! " << alGetString(error) << std::endl;
-        }
-    } else {
-        for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
-            if((*request)->soundID == soundID) {
-                (*request)->paused = false;
-                break;
-            }
-        }
+        logError("Resume source");
     }
 }
 
@@ -306,9 +233,7 @@ bool ALHelper::startPlay(std::unique_ptr<PlayingSound> &sound) {
 
     alSource3f(sound->source, AL_POSITION, sound->position.x, sound->position.y, sound->position.z);
 
-    ALenum error = alGetError();
-    if(error != AL_NO_ERROR) {
-        std::cerr << "Audio buffer setup failed!" << std::endl;
+    if(logError("Audio source setup")) {
         return false;
     }
 
@@ -317,24 +242,13 @@ bool ALHelper::startPlay(std::unique_ptr<PlayingSound> &sound) {
     sound->nextDataToBuffer = sound->asset->getSoundData();
     sound->sampleCountToPlay = sound->asset->getSampleCount();
     for (uint32_t i = 0; i < NUM_BUFFERS; ++i) {
-        uint32_t currentPlaySize = std::min((uint64_t)sound->sampleCountToPlay, (uint64_t)BUFFER_ELEMENT_COUNT);
-        sound->sampleCountToPlay = sound->sampleCountToPlay - currentPlaySize;
-
-        alBufferData(sound->buffers[i], sound->format, sound->nextDataToBuffer, currentPlaySize * sizeof(int16_t), sound->asset->getSampleRate());
-        sound->nextDataToBuffer = sound->nextDataToBuffer + currentPlaySize;
-        ALenum error;
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Audio buffer data failed with error " << alGetString(error) << std::endl;
-        }
+        queueNextData(sound, sound->buffers[i]);
     }
 
-    alSourceQueueBuffers(sound->source, NUM_BUFFERS, sound->buffers);
-    if(!sound->paused) {
+    if(!allPaused) {//resumePlay plays it
         alSourcePlay(sound->source);
     }
-    if(alGetError() != AL_NO_ERROR) {
-        std::cerr << "Error starting sound playback" << std::endl;
-
+    if(logError("Start sound playback")) {
         return false;
     }
 
@@ -342,43 +256,39 @@ bool ALHelper::startPlay(std::unique_ptr<PlayingSound> &sound) {
 }
 
 
-bool ALHelper::refreshBuffers(std::unique_ptr<ALHelper::PlayingSound> &sound) {
-        ALuint buffer;
-        ALint val;
+void ALHelper::refreshBuffers(std::unique_ptr<ALHelper::PlayingSound> &sound) {
+    ALuint buffer;
+    ALint val = 0;
 
-        ALenum error;
 //        Check if OpenAL is done with any of the queued buffers
-        alGetSourcei(sound->source, AL_BUFFERS_PROCESSED, &val);
-        if (alGetError() != AL_NO_ERROR) {
-            std::cerr << "Error getting buffer state" << std::endl;
-            return 1;
-        }
-        if (val <= 0) {
-            return true;
-        }
+    alGetSourcei(sound->source, AL_BUFFERS_PROCESSED, &val);
 //        For each processed buffer...
-        while (val--) {
+    while (val-- > 0) {
 //            Read the next chunk of decoded data from the stream
 //            Pop the oldest queued buffer from the source, fill it with the new data, then requeue it
-            alSourceUnqueueBuffers(sound->source, 1, &buffer);
-            uint32_t currentPlaySize = std::min((uint64_t) sound->sampleCountToPlay, (uint64_t) BUFFER_ELEMENT_COUNT);
-            sound->sampleCountToPlay = sound->sampleCountToPlay - currentPlaySize;
-            if(currentPlaySize > 0) {
-                alBufferData(buffer, sound->format, sound->nextDataToBuffer, currentPlaySize * sizeof(int16_t),
-                             sound->asset->getSampleRate());
-                if ((error = alGetError()) != AL_NO_ERROR) {
-                    std::cerr << "Error buffering alGenBuffers : " << alGetString(error) << std::endl;
-                    return 1;
-                }
-                sound->nextDataToBuffer = sound->nextDataToBuffer + currentPlaySize;
-                alSourceQueueBuffers(sound->source, 1, &buffer);
-                if ((error = alGetError()) != AL_NO_ERROR) {
-                    std::cerr << "Error source buffering : %s" << alGetString(error) << std::endl;
-                    return 1;
-                }
-            }
+        alSourceUnqueueBuffers(sound->source, 1, &buffer);
+        if(sound->sampleCountToPlay > 0) {
+            queueNextData(sound, buffer);
         }
+    }
+    logError("Refill source");
+}
 
+void ALHelper::queueNextData(std::unique_ptr<PlayingSound> &sound, ALuint buffer) {
+    uint32_t currentPlaySize = std::min((uint64_t) sound->sampleCountToPlay, (uint64_t) BUFFER_ELEMENT_COUNT);
+    alBufferData(buffer, sound->format, sound->nextDataToBuffer, currentPlaySize * sizeof(int16_t), sound->asset->getSampleRate());
+    alSourceQueueBuffers(sound->source, 1, &buffer);
+    logError("Queue sound data");
+    sound->sampleCountToPlay = sound->sampleCountToPlay - currentPlaySize;
+    sound->nextDataToBuffer = sound->nextDataToBuffer + currentPlaySize;
+}
+
+bool ALHelper::logError(const char* operation) {
+    ALenum error = alGetError();
+    if(error == AL_NO_ERROR) {
+        return false;
+    }
+    std::cerr << operation << " failed! " << getErrorString(error) << std::endl;
     return true;
 }
 
@@ -393,23 +303,14 @@ bool ALHelper::PlayingSound::isFinished() {
 }
 
 ALHelper::PlayingSound::~PlayingSound() {
-    if(source != 0) { //if 0 it means requested and removed before start playing
+    if(source != 0) { //if 0 it means the source couldn't be created
         alSourceStop(source);
-        ALenum error;
         alSourcei(source, AL_BUFFER, 0);//takes all buffers out, one that never played has none processed to unqueue
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Error taking buffers out of the source before delete! " << alGetString(error) << std::endl;
-        }
-
         alDeleteBuffers(NUM_BUFFERS, buffers);
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Error sound source delete buffer ! " << alGetString(error) << std::endl;
-        }
+        logError("Delete sound buffers");
 
         alDeleteSources(1, &source);
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Error deleting the playing source! " << alGetString(error) << std::endl;
-        }
+        logError("Delete sound source");
     }
 
 }
@@ -419,7 +320,7 @@ ALHelper::~ALHelper() {
     delete soundThread;
 
     playingSounds.clear(); //must run while ctx is still current
-    playRequests.clear();
+    commands.clear();
 
     dev = alcGetContextsDevice(ctx);
     alcMakeContextCurrent(NULL);
@@ -437,42 +338,25 @@ void ALHelper::applyEffectiveGain(PlayingSound &sound) {
 }
 
 void ALHelper::applyFadeGain(uint32_t soundID, float targetGain, float seconds, bool stopAtEnd) {
-    auto it = playingSounds.find(soundID);
-    if(it != playingSounds.end()) {
-        PlayingSound& sound = *it->second;
-        if(seconds <= 0.0f) {
-            sound.gain = targetGain;
-            sound.fadeDurationMs = 0.0f;
-            applyEffectiveGain(sound);
-            if(stopAtEnd && targetGain <= 0.0f) {
-                sound.looped = false;
-                alSourceStop(sound.source);
-                sound.stopped = true;
-            }
-        } else {
-            sound.fadeFrom = sound.gain;
-            sound.fadeTarget = targetGain;
-            sound.fadeElapsedMs = 0.0f;
-            sound.fadeDurationMs = seconds * 1000.0f;
-            sound.stopAtFadeEnd = stopAtEnd;
-        }
+    PlayingSound* sound = findSound(soundID);
+    if(sound == nullptr) {
+        return;
     }
-
-    //the sound may still be a pending request (not yet started); set up the fade there too
-    for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
-        if((*request)->soundID == soundID) {
-            if(seconds <= 0.0f) {
-                (*request)->gain = targetGain;
-                (*request)->fadeDurationMs = 0.0f;
-            } else {
-                (*request)->fadeFrom = (*request)->gain;
-                (*request)->fadeTarget = targetGain;
-                (*request)->fadeElapsedMs = 0.0f;
-                (*request)->fadeDurationMs = seconds * 1000.0f;
-                (*request)->stopAtFadeEnd = stopAtEnd;
-            }
-            break;
+    if(seconds <= 0.0f) {
+        if(stopAtEnd && targetGain <= 0.0f) {
+            endedSounds.push_back(soundID);
+            playingSounds.erase(soundID);
+            return;
         }
+        sound->gain = targetGain;
+        sound->fadeDurationMs = 0.0f;
+        applyEffectiveGain(*sound);
+    } else {
+        sound->fadeFrom = sound->gain;
+        sound->fadeTarget = targetGain;
+        sound->fadeElapsedMs = 0.0f;
+        sound->fadeDurationMs = seconds * 1000.0f;
+        sound->stopAtFadeEnd = stopAtEnd;
     }
 }
 
@@ -486,15 +370,9 @@ void ALHelper::applyChannelGain(LimonTypes::AudioChannel channel, float gain) {
 }
 
 void ALHelper::applyLooped(uint32_t soundID, bool looped) {
-    if(playingSounds.find(soundID) != playingSounds.end()) {
-        playingSounds[soundID]->looped = looped;
-    } else {
-        for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
-            if((*request)->soundID == soundID) {
-                (*request)->looped = looped;
-                break;
-            }
-        }
+    PlayingSound* sound = findSound(soundID);
+    if(sound != nullptr) {
+        sound->looped = looped;
     }
 }
 
@@ -503,12 +381,7 @@ ALHelper::PlayingSound* ALHelper::findSound(uint32_t soundID) {
     if(playing != playingSounds.end()) {
         return playing->second.get();
     }
-    for (std::unique_ptr<PlayingSound>& request : playRequests) {
-        if(request->soundID == soundID) {
-            return request.get();
-        }
-    }
-    return nullptr;
+    return nullptr;//ended while the command was on its way
 }
 
 void ALHelper::applyDistances(uint32_t soundID, float referenceDistance, float maxDistance) {
@@ -516,10 +389,8 @@ void ALHelper::applyDistances(uint32_t soundID, float referenceDistance, float m
     if(sound != nullptr) {
         sound->referenceDistance = referenceDistance;
         sound->maxDistance = maxDistance;
-        if(sound->source != 0) {//a request has no source yet, startPlay applies the values
-            alSourcef(sound->source, AL_REFERENCE_DISTANCE, referenceDistance);
-            alSourcef(sound->source, AL_MAX_DISTANCE, maxDistance);
-        }
+        alSourcef(sound->source, AL_REFERENCE_DISTANCE, referenceDistance);
+        alSourcef(sound->source, AL_MAX_DISTANCE, maxDistance);
     }
 }
 
@@ -527,9 +398,7 @@ void ALHelper::applyChannel(uint32_t soundID, LimonTypes::AudioChannel channel) 
     PlayingSound* sound = findSound(soundID);
     if(sound != nullptr) {
         sound->channel = channel;
-        if(sound->source != 0) {
-            applyEffectiveGain(*sound);
-        }
+        applyEffectiveGain(*sound);
     }
 }
 

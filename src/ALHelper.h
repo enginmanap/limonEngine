@@ -49,7 +49,6 @@ private:
         const int16_t *nextDataToBuffer = nullptr;
         bool looped = false;
         bool paused = false;//only pause(soundID) sets it, pausePlay doesn't. resumePlay leaves these silent
-        bool stopped = false;
         glm::vec3 position = glm::vec3(0,0,0);
         bool isPositionRelative = true;
         float referenceDistance = 2.0f;
@@ -114,12 +113,11 @@ private:
     glm::vec3 ListenerPosition = glm::vec3(0.0f,0.0f,0.0f);
     float channelGain[(size_t)LimonTypes::AudioChannel::COUNT] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool running = true;
-    bool paused = false;
-    bool resumed = false;
+    bool allPaused = false;
     //This is the wall time previous sample time for fading
     uint32_t lastFadeSampleTime = 0;
     std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>> playingSounds;
-    std::vector<std::unique_ptr<PlayingSound>> playRequests;//not started yet, they wait here while everything is paused
+    std::vector<uint32_t> endedSounds;//moved to finishedSounds once per turn
 
     static inline ALenum to_al_format(short channels, short samples) {
         bool stereo = (channels > 1);
@@ -147,6 +145,8 @@ private:
 
     int soundManager();
 
+    bool updateSound(std::unique_ptr<PlayingSound> &temp, float deltaMs);//false when it ended
+
     /** Single choke point for writing AL_GAIN: combines per-source, channel and master gain. */
     void applyEffectiveGain(PlayingSound &sound);
 
@@ -156,7 +156,11 @@ private:
 
     PlayingSound* findSound(uint32_t soundID);
 
-    bool refreshBuffers(std::unique_ptr<PlayingSound> &sound);//this method updates some of the values of parameter
+    void refreshBuffers(std::unique_ptr<PlayingSound> &sound);//this method updates some of the values of parameter
+
+    static void queueNextData(std::unique_ptr<PlayingSound> &sound, ALuint buffer);
+
+    static bool logError(const char* operation);//true if there was one
 
     void applyStop(uint32_t soundID);
     void applyPause(uint32_t soundID);
@@ -179,7 +183,7 @@ private:
         sendCommand(Command(Command::Type::RESUME_ALL));
     }
 
-    std::string getErrorString(ALenum error ) {
+    static std::string getErrorString(ALenum error ) {
         switch (error) {
             case AL_NO_ERROR:
                 return "No error";
@@ -222,20 +226,11 @@ public:
 
 private:
     void applyGain(uint32_t soundID, float gain) {
-        if(playingSounds.find(soundID) != playingSounds.end()) {
-            std::unique_ptr<PlayingSound>& sound = playingSounds[soundID];
+        PlayingSound* sound = findSound(soundID);
+        if(sound != nullptr) {
             sound->gain = gain;
             sound->fadeDurationMs = 0; //an explicit volume change cancels any running fade
             applyEffectiveGain(*sound);
-            return;
-        }
-        //it is possible that play is requested, but not yet started, they should be considered playing too, check it
-        for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
-            if((*request)->soundID == soundID) {
-                (*request)->gain = gain;
-                (*request)->fadeDurationMs = 0;
-                break;
-            }
         }
     }
 
@@ -283,68 +278,35 @@ private:
         this->ListenerPosition = position;
         ALfloat listenerOri[] = {front.x, front.y, front.z,
                                  up.x, up.y, up.z};
-        ALenum error;
-
-// Position ...
         alListenerfv(AL_POSITION, glm::value_ptr(this->ListenerPosition));
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Set listener position failed! " << alGetString(error) << std::endl;
-            return;
-        }
-// Velocity ...
         alListenerfv(AL_VELOCITY, glm::value_ptr(velocity));
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Set listener velocity failed! " << alGetString(error) << std::endl;
-            return;
-        }
-// Orientation ...
         alListenerfv(AL_ORIENTATION, listenerOri);
-        if ((error = alGetError()) != AL_NO_ERROR) {
-            std::cerr << "Set listener orientation failed! " << alGetString(error) << std::endl;
-            return;
-        }
+        logError("Set listener");
     }
 
     void applySourcePosition(uint32_t soundID, bool isCameraRelative, const glm::vec3 &soundPosition) {
-        if(playingSounds.find(soundID) != playingSounds.end()) {
-            std::unique_ptr<PlayingSound>& sound =  playingSounds[soundID];
-
-            if(isCameraRelative != sound->isPositionRelative) {
-                if (isCameraRelative) {
-                    alSourcei(sound->source, AL_SOURCE_RELATIVE, AL_TRUE);
-                } else {
-                    alSourcei(sound->source, AL_SOURCE_RELATIVE, AL_FALSE);
-                }
-                sound->isPositionRelative = isCameraRelative;
-            }
-
-            if(sound->position != soundPosition) {
-                alSource3f(sound->source, AL_POSITION, soundPosition.x, soundPosition.y, soundPosition.z);
-
-                alSource3f(sound->source, AL_VELOCITY, soundPosition.x - sound->position.x,
-                           soundPosition.y - sound->position.y,
-                           soundPosition.z - sound->position.z);
-                sound->position = soundPosition;
-            }
-
-            ALenum error;
-            if ((error = alGetError()) != AL_NO_ERROR) {
-                std::cerr << "Error setting source position! " << alGetString(error) << std::endl;
-                return;
-            }
-        } else {
-            //sound is not found in playing sounds, try to find it in requests
-            //it is possible that play is requested, but not yet started, they should be considered playing too, check it
-            for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
-                if((*request)->soundID == soundID) {
-                    (*request)->isPositionRelative = isCameraRelative;
-                    (*request)->position = soundPosition;
-                    break;
-                }
-            }
-
+        PlayingSound* sound = findSound(soundID);
+        if(sound == nullptr) {
             return;
         }
+        if(isCameraRelative != sound->isPositionRelative) {
+            if (isCameraRelative) {
+                alSourcei(sound->source, AL_SOURCE_RELATIVE, AL_TRUE);
+            } else {
+                alSourcei(sound->source, AL_SOURCE_RELATIVE, AL_FALSE);
+            }
+            sound->isPositionRelative = isCameraRelative;
+        }
+
+        if(sound->position != soundPosition) {
+            alSource3f(sound->source, AL_POSITION, soundPosition.x, soundPosition.y, soundPosition.z);
+
+            alSource3f(sound->source, AL_VELOCITY, soundPosition.x - sound->position.x,
+                       soundPosition.y - sound->position.y,
+                       soundPosition.z - sound->position.z);
+            sound->position = soundPosition;
+        }
+        logError("Set source position");
     }
 
 public:
