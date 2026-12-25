@@ -32,6 +32,163 @@ ALHelper::ALHelper() {
     soundThread->run();
 }
 
+ALHelper::~ALHelper() {
+    sendCommand(Command(Command::Type::QUIT));
+    delete soundThread;
+
+    playingSounds.clear(); //must run while ctx is still current
+    commands.clear();
+
+    dev = alcGetContextsDevice(ctx);
+    alcMakeContextCurrent(NULL);
+    alcDestroyContext(ctx);
+    alcCloseDevice(dev);
+
+}
+
+uint32_t ALHelper::play(std::shared_ptr<SoundAsset> soundAsset, bool looped, float gain, float referenceDistance,
+                        float maxDistance, LimonTypes::AudioChannel channel, float fadeInSeconds) {
+    uint32_t id = getNextRequestID();
+    auto sound = std::unique_ptr<PlayingSound>(new PlayingSound(id));
+    sound->asset = soundAsset;
+    sound->looped = looped;
+    sound->channel = channel;
+    sound->referenceDistance = referenceDistance;
+    sound->maxDistance = maxDistance;
+    if(fadeInSeconds > 0.0f) {
+        //start silent and let the audio thread ramp up to the requested gain
+        sound->gain = 0.0f;
+        sound->fadeFrom = 0.0f;
+        sound->fadeTarget = gain;
+        sound->fadeElapsedMs = 0.0f;
+        sound->fadeDurationMs = fadeInSeconds * 1000.0f;
+    } else {
+        sound->gain = gain;
+    }
+
+    Command command(Command::Type::PLAY, id);
+    command.sound = std::move(sound);
+    activeSounds.insert(id);
+    sendCommand(std::move(command));
+    return id;
+}
+
+//main thread from here, these only send what the apply methods do
+
+bool ALHelper::changeGain(uint32_t soundID, float gain) {
+    if(!isPlaying(soundID)) {
+        return false;
+    }
+    Command command(Command::Type::SET_GAIN, soundID);
+    command.gain = gain;
+    sendCommand(std::move(command));
+    return true;
+}
+
+void ALHelper::fadeGain(uint32_t soundID, float targetGain, float seconds, bool stopAtEnd) {
+    Command command(Command::Type::FADE_GAIN, soundID);
+    command.gain = targetGain;
+    command.seconds = seconds;
+    command.stopAtEnd = stopAtEnd;
+    sendCommand(std::move(command));
+}
+
+void ALHelper::setChannelGain(LimonTypes::AudioChannel channel, float gain) {
+    requestedChannelGain[(size_t)channel] = gain;
+    Command command(Command::Type::SET_CHANNEL_GAIN);
+    command.channel = channel;
+    command.gain = gain;
+    sendCommand(std::move(command));
+}
+
+bool ALHelper::stop(uint32_t soundID) {
+    if(!isPlaying(soundID)) {
+        return false;
+    }
+    activeSounds.erase(soundID);
+    sendCommand(Command(Command::Type::STOP, soundID));
+    return true;
+}
+
+bool ALHelper::pause(uint32_t soundID) {
+    if(!isPlaying(soundID)) {
+        return false;
+    }
+    sendCommand(Command(Command::Type::PAUSE, soundID));
+    return true;
+}
+
+bool ALHelper::resume(uint32_t soundID) {
+    if(!isPlaying(soundID)) {
+        return false;
+    }
+    sendCommand(Command(Command::Type::RESUME, soundID));
+    return true;
+}
+
+void ALHelper::setDistanceModel(DistanceModel model) {
+    distanceModel = model;
+    Command command(Command::Type::SET_DISTANCE_MODEL);
+    command.distanceModel = model;
+    sendCommand(std::move(command));
+}
+
+void ALHelper::setListenerPositionAndOrientation(const glm::vec3 &position, const glm::vec3 &front, const glm::vec3 &up) {
+    Command command(Command::Type::SET_LISTENER);
+    command.position = position;
+    command.front = front;
+    command.up = up;
+    sendCommand(std::move(command));
+}
+
+void ALHelper::setSourcePosition(uint32_t soundID, bool isCameraRelative, const glm::vec3 &soundPosition) {
+    Command command(Command::Type::SET_POSITION, soundID);
+    command.isPositionRelative = isCameraRelative;
+    command.position = soundPosition;
+    sendCommand(std::move(command));
+}
+
+bool ALHelper::setLooped(uint32_t soundID, bool looped) {
+    if(!isPlaying(soundID)) {
+        return false;
+    }
+    Command command(Command::Type::SET_LOOPED, soundID);
+    command.looped = looped;
+    sendCommand(std::move(command));
+    return true;
+}
+
+bool ALHelper::setDistances(uint32_t soundID, float referenceDistance, float maxDistance) {
+    if(!isPlaying(soundID)) {
+        return false;
+    }
+    Command command(Command::Type::SET_DISTANCES, soundID);
+    command.referenceDistance = referenceDistance;
+    command.maxDistance = maxDistance;
+    sendCommand(std::move(command));
+    return true;
+}
+
+bool ALHelper::setChannel(uint32_t soundID, LimonTypes::AudioChannel channel) {
+    if(!isPlaying(soundID)) {
+        return false;
+    }
+    Command command(Command::Type::SET_CHANNEL, soundID);
+    command.channel = channel;
+    sendCommand(std::move(command));
+    return true;
+}
+
+void ALHelper::sendCommand(Command command) {
+    commandLock.lock();
+    const bool isFirst = commands.empty();
+    commands.push_back(std::move(command));
+    commandLock.unlock();
+    if(isFirst) {//the audio thread takes all of them at once
+        commandSignal.signal();
+    }
+}
+
 void ALHelper::applyCommands() {
     std::vector<Command> commandsToApply;
     commandLock.lock();
@@ -152,63 +309,12 @@ bool ALHelper::updateSound(std::unique_ptr<PlayingSound> &temp, float deltaMs) {
     return true;
 }
 
-void ALHelper::applyStop(uint32_t soundID) {
-    playingSounds.erase(soundID);//its destructor stops the source
-}
-
-void ALHelper::applyPause(uint32_t soundID) {
-    PlayingSound* sound = findSound(soundID);
-    if(sound != nullptr) {
-        alSourcePause(sound->source);
-        sound->paused = true;
-        logError("Pause source");
+void ALHelper::applyEffectiveGain(PlayingSound &sound) {
+    float effective = sound.gain * channelGain[(size_t)sound.channel];
+    if(sound.channel != LimonTypes::AudioChannel::MASTER) {
+        effective *= channelGain[(size_t)LimonTypes::AudioChannel::MASTER];
     }
-}
-
-void ALHelper::applyResume(uint32_t soundID) {
-    PlayingSound* sound = findSound(soundID);
-    if(sound != nullptr) {
-        if(!allPaused) {//otherwise resumePlay plays it
-            playSource(*sound);
-        }
-        sound->paused = false;
-        logError("Resume source");
-    }
-}
-
-void ALHelper::playSource(const PlayingSound &sound) {
-    ALint state;
-    alGetSourcei(sound.source, AL_SOURCE_STATE, &state);
-    if(state == AL_PAUSED || state == AL_INITIAL) {//play on a playing source starts it again from the beginning, on one that ran out too
-        alSourcePlay(sound.source);
-    }
-}
-
-uint32_t ALHelper::play(std::shared_ptr<SoundAsset> soundAsset, bool looped, float gain, float referenceDistance,
-                        float maxDistance, LimonTypes::AudioChannel channel, float fadeInSeconds) {
-    uint32_t id = getNextRequestID();
-    auto sound = std::unique_ptr<PlayingSound>(new PlayingSound(id));
-    sound->asset = soundAsset;
-    sound->looped = looped;
-    sound->channel = channel;
-    sound->referenceDistance = referenceDistance;
-    sound->maxDistance = maxDistance;
-    if(fadeInSeconds > 0.0f) {
-        //start silent and let the audio thread ramp up to the requested gain
-        sound->gain = 0.0f;
-        sound->fadeFrom = 0.0f;
-        sound->fadeTarget = gain;
-        sound->fadeElapsedMs = 0.0f;
-        sound->fadeDurationMs = fadeInSeconds * 1000.0f;
-    } else {
-        sound->gain = gain;
-    }
-
-    Command command(Command::Type::PLAY, id);
-    command.sound = std::move(sound);
-    activeSounds.insert(id);
-    sendCommand(std::move(command));
-    return id;
+    alSourcef(sound.source, AL_GAIN, effective);
 }
 
 bool ALHelper::startPlay(std::unique_ptr<PlayingSound> &sound) {
@@ -255,6 +361,21 @@ bool ALHelper::startPlay(std::unique_ptr<PlayingSound> &sound) {
     return true;
 }
 
+void ALHelper::playSource(const PlayingSound &sound) {
+    ALint state;
+    alGetSourcei(sound.source, AL_SOURCE_STATE, &state);
+    if(state == AL_PAUSED || state == AL_INITIAL) {//play on a playing source starts it again from the beginning, on one that ran out too
+        alSourcePlay(sound.source);
+    }
+}
+
+ALHelper::PlayingSound* ALHelper::findSound(uint32_t soundID) {
+    std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>>::iterator playing = playingSounds.find(soundID);
+    if(playing != playingSounds.end()) {
+        return playing->second.get();
+    }
+    return nullptr;//ended while the command was on its way
+}
 
 void ALHelper::refreshBuffers(std::unique_ptr<ALHelper::PlayingSound> &sound) {
     ALuint buffer;
@@ -292,49 +413,28 @@ bool ALHelper::logError(const char* operation) {
     return true;
 }
 
-bool ALHelper::PlayingSound::isFinished() {
-    ALint source_state;
-    alGetSourcei(source, AL_SOURCE_STATE, &source_state);
-    ALenum error;
-    if ((error = alGetError()) != AL_NO_ERROR) {
-        std::cerr << "Error checking is finished! " << alGetString(error) << std::endl;
-    }
-    return !(source_state == AL_PLAYING || source_state == AL_PAUSED);
+void ALHelper::applyStop(uint32_t soundID) {
+    playingSounds.erase(soundID);//its destructor stops the source
 }
 
-ALHelper::PlayingSound::~PlayingSound() {
-    if(source != 0) { //if 0 it means the source couldn't be created
-        alSourceStop(source);
-        alSourcei(source, AL_BUFFER, 0);//takes all buffers out, one that never played has none processed to unqueue
-        alDeleteBuffers(NUM_BUFFERS, buffers);
-        logError("Delete sound buffers");
-
-        alDeleteSources(1, &source);
-        logError("Delete sound source");
+void ALHelper::applyPause(uint32_t soundID) {
+    PlayingSound* sound = findSound(soundID);
+    if(sound != nullptr) {
+        alSourcePause(sound->source);
+        sound->paused = true;
+        logError("Pause source");
     }
-
 }
 
-ALHelper::~ALHelper() {
-    sendCommand(Command(Command::Type::QUIT));
-    delete soundThread;
-
-    playingSounds.clear(); //must run while ctx is still current
-    commands.clear();
-
-    dev = alcGetContextsDevice(ctx);
-    alcMakeContextCurrent(NULL);
-    alcDestroyContext(ctx);
-    alcCloseDevice(dev);
-
-}
-
-void ALHelper::applyEffectiveGain(PlayingSound &sound) {
-    float effective = sound.gain * channelGain[(size_t)sound.channel];
-    if(sound.channel != LimonTypes::AudioChannel::MASTER) {
-        effective *= channelGain[(size_t)LimonTypes::AudioChannel::MASTER];
+void ALHelper::applyResume(uint32_t soundID) {
+    PlayingSound* sound = findSound(soundID);
+    if(sound != nullptr) {
+        if(!allPaused) {//otherwise resumePlay plays it
+            playSource(*sound);
+        }
+        sound->paused = false;
+        logError("Resume source");
     }
-    alSourcef(sound.source, AL_GAIN, effective);
 }
 
 void ALHelper::applyFadeGain(uint32_t soundID, float targetGain, float seconds, bool stopAtEnd) {
@@ -376,14 +476,6 @@ void ALHelper::applyLooped(uint32_t soundID, bool looped) {
     }
 }
 
-ALHelper::PlayingSound* ALHelper::findSound(uint32_t soundID) {
-    std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>>::iterator playing = playingSounds.find(soundID);
-    if(playing != playingSounds.end()) {
-        return playing->second.get();
-    }
-    return nullptr;//ended while the command was on its way
-}
-
 void ALHelper::applyDistances(uint32_t soundID, float referenceDistance, float maxDistance) {
     PlayingSound* sound = findSound(soundID);
     if(sound != nullptr) {
@@ -402,118 +494,25 @@ void ALHelper::applyChannel(uint32_t soundID, LimonTypes::AudioChannel channel) 
     }
 }
 
-//main thread from here, these only send what the apply methods do
-
-void ALHelper::sendCommand(Command command) {
-    commandLock.lock();
-    const bool isFirst = commands.empty();
-    commands.push_back(std::move(command));
-    commandLock.unlock();
-    if(isFirst) {//the audio thread takes all of them at once
-        commandSignal.signal();
+bool ALHelper::PlayingSound::isFinished() {
+    ALint source_state;
+    alGetSourcei(source, AL_SOURCE_STATE, &source_state);
+    ALenum error;
+    if ((error = alGetError()) != AL_NO_ERROR) {
+        std::cerr << "Error checking is finished! " << alGetString(error) << std::endl;
     }
+    return !(source_state == AL_PLAYING || source_state == AL_PAUSED);
 }
 
-bool ALHelper::stop(uint32_t soundID) {
-    if(!isPlaying(soundID)) {
-        return false;
+ALHelper::PlayingSound::~PlayingSound() {
+    if(source != 0) { //if 0 it means the source couldn't be created
+        alSourceStop(source);
+        alSourcei(source, AL_BUFFER, 0);//takes all buffers out, one that never played has none processed to unqueue
+        alDeleteBuffers(NUM_BUFFERS, buffers);
+        logError("Delete sound buffers");
+
+        alDeleteSources(1, &source);
+        logError("Delete sound source");
     }
-    activeSounds.erase(soundID);
-    sendCommand(Command(Command::Type::STOP, soundID));
-    return true;
-}
 
-bool ALHelper::pause(uint32_t soundID) {
-    if(!isPlaying(soundID)) {
-        return false;
-    }
-    sendCommand(Command(Command::Type::PAUSE, soundID));
-    return true;
-}
-
-bool ALHelper::resume(uint32_t soundID) {
-    if(!isPlaying(soundID)) {
-        return false;
-    }
-    sendCommand(Command(Command::Type::RESUME, soundID));
-    return true;
-}
-
-bool ALHelper::changeGain(uint32_t soundID, float gain) {
-    if(!isPlaying(soundID)) {
-        return false;
-    }
-    Command command(Command::Type::SET_GAIN, soundID);
-    command.gain = gain;
-    sendCommand(std::move(command));
-    return true;
-}
-
-void ALHelper::fadeGain(uint32_t soundID, float targetGain, float seconds, bool stopAtEnd) {
-    Command command(Command::Type::FADE_GAIN, soundID);
-    command.gain = targetGain;
-    command.seconds = seconds;
-    command.stopAtEnd = stopAtEnd;
-    sendCommand(std::move(command));
-}
-
-void ALHelper::setChannelGain(LimonTypes::AudioChannel channel, float gain) {
-    requestedChannelGain[(size_t)channel] = gain;
-    Command command(Command::Type::SET_CHANNEL_GAIN);
-    command.channel = channel;
-    command.gain = gain;
-    sendCommand(std::move(command));
-}
-
-bool ALHelper::setLooped(uint32_t soundID, bool looped) {
-    if(!isPlaying(soundID)) {
-        return false;
-    }
-    Command command(Command::Type::SET_LOOPED, soundID);
-    command.looped = looped;
-    sendCommand(std::move(command));
-    return true;
-}
-
-bool ALHelper::setDistances(uint32_t soundID, float referenceDistance, float maxDistance) {
-    if(!isPlaying(soundID)) {
-        return false;
-    }
-    Command command(Command::Type::SET_DISTANCES, soundID);
-    command.referenceDistance = referenceDistance;
-    command.maxDistance = maxDistance;
-    sendCommand(std::move(command));
-    return true;
-}
-
-bool ALHelper::setChannel(uint32_t soundID, LimonTypes::AudioChannel channel) {
-    if(!isPlaying(soundID)) {
-        return false;
-    }
-    Command command(Command::Type::SET_CHANNEL, soundID);
-    command.channel = channel;
-    sendCommand(std::move(command));
-    return true;
-}
-
-void ALHelper::setSourcePosition(uint32_t soundID, bool isCameraRelative, const glm::vec3 &soundPosition) {
-    Command command(Command::Type::SET_POSITION, soundID);
-    command.isPositionRelative = isCameraRelative;
-    command.position = soundPosition;
-    sendCommand(std::move(command));
-}
-
-void ALHelper::setDistanceModel(DistanceModel model) {
-    distanceModel = model;
-    Command command(Command::Type::SET_DISTANCE_MODEL);
-    command.distanceModel = model;
-    sendCommand(std::move(command));
-}
-
-void ALHelper::setListenerPositionAndOrientation(const glm::vec3 &position, const glm::vec3 &front, const glm::vec3 &up) {
-    Command command(Command::Type::SET_LISTENER);
-    command.position = position;
-    command.front = front;
-    command.up = up;
-    sendCommand(std::move(command));
 }

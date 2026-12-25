@@ -36,6 +36,60 @@ public:
         EXPONENT_CLAMPED
     };
 
+    ALHelper();
+
+    ~ALHelper();
+
+    uint32_t play(const std::shared_ptr<SoundAsset> soundAsset, bool looped, float gain = 1.0f,
+                  float referenceDistance = 2.0f, float maxDistance = 50.0f,
+                  LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX, float fadeInSeconds = 0.0f);
+
+    //the bool methods below give false when there is no such sound playing, there is nothing to change then
+    bool isPlaying(uint32_t soundID) {
+        commandLock.lock();
+        for (uint32_t finishedSound : finishedSounds) {
+            activeSounds.erase(finishedSound);
+        }
+        finishedSounds.clear();
+        commandLock.unlock();
+        return activeSounds.count(soundID) != 0;
+    }
+
+    bool changeGain(uint32_t soundID, float gain);
+
+    /**
+     * Ramp a sound's gain to targetGain over the given duration. seconds <= 0 applies instantly.
+     * The ramp is advanced on the audio thread. If stopAtEnd is true and the target is 0, the source
+     * is stopped (and unlooped) when the fade completes so it gets cleaned up (used for crossfade-out).
+     */
+    void fadeGain(uint32_t soundID, float targetGain, float seconds, bool stopAtEnd = false);
+
+    /** Set the master gain for a channel (bus). Re-applies to all sounds currently on that channel. */
+    void setChannelGain(LimonTypes::AudioChannel channel, float gain);
+    float getChannelGain(LimonTypes::AudioChannel channel) const {
+        return requestedChannelGain[(size_t)channel];
+    }
+
+    bool stop(uint32_t soundID);
+    bool pause(uint32_t soundID);
+    bool resume(uint32_t soundID);
+
+    DistanceModel getDistanceModel() const {
+        return distanceModel;
+    }
+
+    void setDistanceModel(DistanceModel model);
+
+    void setListenerPositionAndOrientation(const glm::vec3 &position, const glm::vec3 &front, const glm::vec3 &up);
+
+    void setSourcePosition(uint32_t soundID, bool isCameraRelative, const glm::vec3 &soundPosition);
+
+    bool setLooped(uint32_t soundID, bool looped);
+
+    bool setDistances(uint32_t soundID, float referenceDistance, float maxDistance);
+
+    bool setChannel(uint32_t soundID, LimonTypes::AudioChannel channel);
+
 private:
     struct PlayingSound {
         uint32_t soundID;
@@ -202,29 +256,6 @@ private:
         }
     }
 
-public:
-    ALHelper();
-
-    ~ALHelper();
-
-    uint32_t play(const std::shared_ptr<SoundAsset> soundAsset, bool looped, float gain = 1.0f,
-                  float referenceDistance = 2.0f, float maxDistance = 50.0f,
-                  LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX, float fadeInSeconds = 0.0f);
-
-    //the bool methods below give false when there is no such sound playing, there is nothing to change then
-    bool isPlaying(uint32_t soundID) {
-        commandLock.lock();
-        for (uint32_t finishedSound : finishedSounds) {
-            activeSounds.erase(finishedSound);
-        }
-        finishedSounds.clear();
-        commandLock.unlock();
-        return activeSounds.count(soundID) != 0;
-    }
-
-    bool changeGain(uint32_t soundID, float gain);
-
-private:
     void applyGain(uint32_t soundID, float gain) {
         PlayingSound* sound = findSound(soundID);
         if(sound != nullptr) {
@@ -234,36 +265,6 @@ private:
         }
     }
 
-public:
-
-    /**
-     * Ramp a sound's gain to targetGain over the given duration. seconds <= 0 applies instantly.
-     * The ramp is advanced on the audio thread. If stopAtEnd is true and the target is 0, the source
-     * is stopped (and unlooped) when the fade completes so it gets cleaned up (used for crossfade-out).
-     */
-    void fadeGain(uint32_t soundID, float targetGain, float seconds, bool stopAtEnd = false);
-
-    /** Set the master gain for a channel (bus). Re-applies to all sounds currently on that channel. */
-    void setChannelGain(LimonTypes::AudioChannel channel, float gain);
-    float getChannelGain(LimonTypes::AudioChannel channel) const {
-        return requestedChannelGain[(size_t)channel];
-    }
-
-    bool stop(uint32_t soundID);
-    bool pause(uint32_t soundID);
-    bool resume(uint32_t soundID);
-
-    DistanceModel getDistanceModel() const {
-        return distanceModel;
-    }
-
-    void setDistanceModel(DistanceModel model);
-
-    void setListenerPositionAndOrientation(const glm::vec3 &position, const glm::vec3 &front, const glm::vec3 &up);
-
-    void setSourcePosition(uint32_t soundID, bool isCameraRelative, const glm::vec3 &soundPosition);
-
-private:
     void applyDistanceModel(DistanceModel model) {
         switch (model) {
             case DistanceModel::INVERSE_CLAMPED:  alDistanceModel(AL_INVERSE_DISTANCE_CLAMPED);  break;
@@ -308,13 +309,6 @@ private:
         }
         logError("Set source position");
     }
-
-public:
-    bool setLooped(uint32_t soundID, bool looped);
-
-    bool setDistances(uint32_t soundID, float referenceDistance, float maxDistance);
-
-    bool setChannel(uint32_t soundID, LimonTypes::AudioChannel channel);
 };
 
 
