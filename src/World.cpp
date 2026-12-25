@@ -110,10 +110,11 @@ World::World(const std::string &name, PlayerInfo startingPlayerType, InputHandle
                 LimonAPI *limonAPI)
         : assetManager(assetManager), options(options), profilerSystem(profilerSystem), frameTimeTracker(frameTimeTracker),
         frameResourceHandles(frameResourceHandles), packagingCallbacks(packagingCallbacks), tagSystem(objects),
-        graphicsWrapper(assetManager->getGraphicsWrapper()), worldRenderSource(*this, graphicsWrapper), alHelper(assetManager->getAlHelper()), name(name),
+        graphicsWrapper(assetManager->getGraphicsWrapper()), worldRenderSource(*this, graphicsWrapper), alHelper(assetManager->getAlHelper()), name(name), nameHash(HashUtil::hashString(name)),
         fontManager(graphicsWrapper), startingPlayer(startingPlayerType) {
     // apiAccessor is an indirection, in case someone wants to use it while construction, we need it first
     apiAccessor = new WorldAPIAccessor(this, limonAPI);
+    alHelper->setCurrentWorld(nameHash);//before anything plays, a sound goes to the current world
     editor = std::make_unique<Editor>(this);
 
     // physics init
@@ -1026,6 +1027,7 @@ void World::removeActiveCustomAnimation(const AnimationCustom &animationToRemove
 
 World::~World() {
     FileAccessPolicy::removeWorld(name);
+    alHelper->stopWorldSounds(nameHash);
     // Stop visibility threads, otherwise race condition.
     visibilityManager->stop();
 
@@ -1713,18 +1715,9 @@ void World::setupForPlay(InputHandler &inputHandler) {
         }
     }
     if(currentPlayersSettings->audioPlaying) {
-        alHelper->resumePlay();
-        if(this->music != nullptr) {
-            //on world change, the music is stopped. If we are returning, we should start it again
-            if (this->music->getState() == Sound::State::PAUSED) {
-                this->music->resume();
-            }
-        }
-        if(this->musicOutgoing != nullptr && this->musicOutgoing->getState() == Sound::State::PAUSED) {
-            this->musicOutgoing->resume();
-        }
+        alHelper->resumeWorldSounds(nameHash);
     } else {
-        alHelper->pausePlay();
+        alHelper->pauseWorldSounds(nameHash);
     }
 
     if(currentPlayersSettings->cursorFree) {
@@ -1757,15 +1750,11 @@ void World::setupForPlay(InputHandler &inputHandler) {
 void World::setupForPauseOrStop() {
     visibilityManager->stop(); // Stop visibility threads when the world is paused or stopped
     renderPipeline->finalize();//the next world may run the same programs, cleaning up after it started would undo its uniforms
-    if(this->music != nullptr) {
-        this->music->pause();
-    }
-    if(this->musicOutgoing != nullptr) {
-        this->musicOutgoing->pause();
-    }
+    alHelper->pauseWorldSounds(nameHash);
 }
 
 void World::setupForUnpause() {
+    alHelper->setCurrentWorld(nameHash);
     this->visibilityManager->start();
     //before prepareFrame, it picks the shadows to draw again. The layers have the other world's now
     if (renderPipeline->isOutdated()) {
@@ -1775,12 +1764,11 @@ void World::setupForUnpause() {
         makePipelineCurrent(renderPipeline);
     }
     prepareFrame();//When we resume, the tick count is 0, we need to prepare
-    if(this->music != nullptr) {
-        this->music->resume();
-    }
-    if(this->musicOutgoing != nullptr) {
-        this->musicOutgoing->resume();
-    }
+    //setupForPlay resumes the sounds. The other world left its distance model and listener, ours is only sent when the camera moves
+    alHelper->setDistanceModel(soundDistanceModel);
+    alHelper->setListenerPositionAndOrientation(playerCamera->getPosition(), playerCamera->getCenter(), playerCamera->getUp());
+    //the way between the two cameras counts as speed and bends the pitch, a second time at the same place makes it 0
+    alHelper->setListenerPositionAndOrientation(playerCamera->getPosition(), playerCamera->getCenter(), playerCamera->getUp());
 }
 
 bool World::handleQuitRequest() {

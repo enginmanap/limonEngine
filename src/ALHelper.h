@@ -27,8 +27,6 @@ class SoundAsset;
 #define BUFFER_ELEMENT_COUNT 8192
 
 class ALHelper {
-    friend class World;
-
 public:
     enum class DistanceModel {
         LINEAR_CLAMPED,
@@ -39,6 +37,12 @@ public:
     ALHelper();
 
     ~ALHelper();
+
+    //every sound belongs to the world that was current when it was played, worlds are known by the hash of their name
+    void setCurrentWorld(uint64_t worldHash);//its sounds are silent until resumeWorldSounds
+    void pauseWorldSounds(uint64_t worldHash);//sounds played meanwhile wait for resumeWorldSounds
+    void resumeWorldSounds(uint64_t worldHash);//one paused with pause(soundID) stays paused
+    void stopWorldSounds(uint64_t worldHash);
 
     uint32_t play(const std::shared_ptr<SoundAsset> soundAsset, bool looped, float gain = 1.0f,
                   float referenceDistance = 2.0f, float maxDistance = 50.0f,
@@ -93,6 +97,7 @@ public:
 private:
     struct PlayingSound {
         uint32_t soundID;
+        uint64_t worldHash = 0;
         std::shared_ptr<SoundAsset> asset;
         uint64_t sampleCountToPlay = 0;
         uint64_t startSample = 0;//where the queued data starts, without a source where to continue. Counts each channel like the asset
@@ -105,7 +110,7 @@ private:
         LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX;
         const int16_t *nextDataToBuffer = nullptr;
         bool looped = false;
-        bool paused = false;//only pause(soundID) sets it, pausePlay doesn't. resumePlay leaves these silent
+        bool paused = false;//only pause(soundID) sets it, pausing its world doesn't
         glm::vec3 position = glm::vec3(0,0,0);
         bool isPositionRelative = true;
         float referenceDistance = 2.0f;
@@ -127,12 +132,14 @@ private:
     struct Command {
         enum class Type {
             PLAY, STOP, PAUSE, RESUME, SET_GAIN, FADE_GAIN, SET_LOOPED, SET_DISTANCES, SET_CHANNEL, SET_POSITION,//for one sound
-            SET_CHANNEL_GAIN, SET_DISTANCE_MODEL, SET_LISTENER, PAUSE_ALL, RESUME_ALL, QUIT
+            PAUSE_WORLD, RESUME_WORLD, STOP_WORLD,//for all sounds of a world
+            SET_CHANNEL_GAIN, SET_DISTANCE_MODEL, SET_LISTENER, QUIT
         };
 
         Type type;
         uint32_t soundID;
         std::unique_ptr<PlayingSound> sound;//play
+        uint64_t worldHash = 0;
         float gain = 1.0f;
         float seconds = 0.0f;//fade
         bool stopAtEnd = false;//fade
@@ -159,6 +166,7 @@ private:
 
     //main thread only
     std::unordered_set<uint32_t> activeSounds;//played, and not known to be finished
+    uint64_t currentWorld = 0;//new sounds go to it, 0 if none is loaded
     float requestedChannelGain[(size_t)LimonTypes::AudioChannel::COUNT] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
 
     ALCdevice *dev;
@@ -171,7 +179,7 @@ private:
     glm::vec3 ListenerPosition = glm::vec3(0.0f,0.0f,0.0f);
     float channelGain[(size_t)LimonTypes::AudioChannel::COUNT] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool running = true;
-    bool allPaused = false;
+    uint64_t heardWorld = 0;//only its sounds have a source, 0 while the current world is in the editor
     //This is the wall time previous sample time for fading
     uint32_t lastFadeSampleTime = 0;
     std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>> playingSounds;
@@ -232,14 +240,6 @@ private:
 
     uint32_t getNextRequestID(){
         return soundRequestID++;
-    }
-
-    void pausePlay() {
-        sendCommand(Command(Command::Type::PAUSE_ALL));
-    }
-
-    void resumePlay() {
-        sendCommand(Command(Command::Type::RESUME_ALL));
     }
 
     static std::string getErrorString(ALenum error ) {

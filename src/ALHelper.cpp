@@ -46,10 +46,40 @@ ALHelper::~ALHelper() {
 
 }
 
+void ALHelper::setCurrentWorld(uint64_t worldHash) {
+    currentWorld = worldHash;
+}
+
+void ALHelper::pauseWorldSounds(uint64_t worldHash) {
+    Command command(Command::Type::PAUSE_WORLD);
+    command.worldHash = worldHash;
+    sendCommand(std::move(command));
+}
+
+void ALHelper::resumeWorldSounds(uint64_t worldHash) {
+    Command command(Command::Type::RESUME_WORLD);
+    command.worldHash = worldHash;
+    sendCommand(std::move(command));
+}
+
+void ALHelper::stopWorldSounds(uint64_t worldHash) {
+    if(currentWorld == worldHash) {
+        currentWorld = 0;
+    }
+    Command command(Command::Type::STOP_WORLD);
+    command.worldHash = worldHash;
+    sendCommand(std::move(command));
+}
+
 uint32_t ALHelper::play(std::shared_ptr<SoundAsset> soundAsset, bool looped, float gain, float referenceDistance,
                         float maxDistance, LimonTypes::AudioChannel channel, float fadeInSeconds) {
+    if(currentWorld == 0) {
+        std::cerr << "A sound was played while no world is loaded, it is ignored." << std::endl;
+        return 0;
+    }
     uint32_t id = getNextRequestID();
     auto sound = std::unique_ptr<PlayingSound>(new PlayingSound(id));
+    sound->worldHash = currentWorld;
     sound->asset = soundAsset;
     sound->looped = looped;
     sound->channel = channel;
@@ -197,7 +227,7 @@ void ALHelper::applyCommands() {
     for (Command &command : commandsToApply) {
         switch (command.type) {
             case Command::Type::PLAY:
-                if(allPaused || startPlay(command.sound)) {//resumePlay starts it
+                if(command.sound->worldHash != heardWorld || startPlay(command.sound)) {//resumeWorldSounds starts it
                     playingSounds[command.soundID] = std::move(command.sound);
                 } else {
                     endedSounds.push_back(command.soundID);
@@ -215,17 +245,34 @@ void ALHelper::applyCommands() {
             case Command::Type::SET_CHANNEL_GAIN:   applyChannelGain(command.channel, command.gain); break;
             case Command::Type::SET_DISTANCE_MODEL: applyDistanceModel(command.distanceModel); break;
             case Command::Type::SET_LISTENER:       applyListenerPositionAndOrientation(command.position, command.front, command.up); break;
-            case Command::Type::PAUSE_ALL:
-                allPaused = true;
+            case Command::Type::PAUSE_WORLD:
+                if(heardWorld == command.worldHash) {
+                    heardWorld = 0;
+                }
                 for (const std::pair<const uint32_t, std::unique_ptr<PlayingSound>> &playingSound : playingSounds) {
-                    releaseSource(*playingSound.second);
+                    if(playingSound.second->worldHash == command.worldHash) {
+                        releaseSource(*playingSound.second);
+                    }
                 }
                 break;
-            case Command::Type::RESUME_ALL:
-                allPaused = false;
+            case Command::Type::RESUME_WORLD:
+                heardWorld = command.worldHash;
                 for (std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>>::iterator soundIterator = playingSounds.begin(); soundIterator != playingSounds.end();) {
                     const std::unique_ptr<PlayingSound> &sound = soundIterator->second;
-                    if(sound->paused || sound->alSource != 0 || startPlay(soundIterator->second)) {
+                    if(sound->worldHash != command.worldHash || sound->paused || sound->alSource != 0 || startPlay(soundIterator->second)) {
+                        ++soundIterator;
+                    } else {
+                        endedSounds.push_back(soundIterator->first);
+                        soundIterator = playingSounds.erase(soundIterator);
+                    }
+                }
+                break;
+            case Command::Type::STOP_WORLD:
+                if(heardWorld == command.worldHash) {
+                    heardWorld = 0;
+                }
+                for (std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>>::iterator soundIterator = playingSounds.begin(); soundIterator != playingSounds.end();) {
+                    if(soundIterator->second->worldHash != command.worldHash) {
                         ++soundIterator;
                     } else {
                         endedSounds.push_back(soundIterator->first);
@@ -250,15 +297,13 @@ int ALHelper::soundManager() {
         uint32_t now = (uint32_t)SDL3Helper::getTicks();
         float deltaMs = (float)(now - lastFadeSampleTime);
         lastFadeSampleTime = now;
-        if(!allPaused) {
-            for (auto iterator = playingSounds.begin(); iterator != playingSounds.end();) {
-                std::unique_ptr<PlayingSound> &temp = (*iterator).second;
-                if(temp->paused || updateSound(temp, deltaMs)) {//a paused one has no source
-                    ++iterator;
-                } else {
-                    endedSounds.push_back(temp->soundID);
-                    iterator = playingSounds.erase(iterator);
-                }
+        for (std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>>::iterator soundIterator = playingSounds.begin(); soundIterator != playingSounds.end();) {
+            std::unique_ptr<PlayingSound> &sound = soundIterator->second;
+            if(sound->alSource == 0 || updateSound(sound, deltaMs)) {//no source means it or its world is paused
+                ++soundIterator;
+            } else {
+                endedSounds.push_back(sound->soundID);
+                soundIterator = playingSounds.erase(soundIterator);
             }
         }
         if(!endedSounds.empty()) {
@@ -463,7 +508,7 @@ void ALHelper::applyResume(uint32_t soundID) {
     PlayingSound* sound = findSound(soundID);
     if(sound != nullptr && sound->paused) {
         sound->paused = false;
-        if(!allPaused && !startPlay(playingSounds[soundID])) {//resumePlay starts it if everything is paused
+        if(sound->worldHash == heardWorld && !startPlay(playingSounds[soundID])) {//resumeWorldSounds starts it otherwise
             endedSounds.push_back(soundID);
             playingSounds.erase(soundID);
         }

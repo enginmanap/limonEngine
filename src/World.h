@@ -305,6 +305,7 @@ private:
     WorldRenderHolder worldRenderSource;
     ALHelper *alHelper;
     std::string name;
+    uint64_t nameHash;//ALHelper knows our sounds by it
     std::string loadingImage;
     std::string quitWorldName;
     ALHelper::DistanceModel soundDistanceModel = ALHelper::DistanceModel::LINEAR_CLAMPED;
