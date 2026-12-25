@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <Assets/AssetManager.h>
+#include <Assets/GraphicsPipelineAsset.h>
 
 #include "GraphicsPipelineLayout.h"
 #include "GraphicsPipelineStage.h"
@@ -22,38 +23,48 @@ class GraphicsProgram;
 class RenderMethodInterface;
 class RenderProfileScope;
 
-//a layout run for one world: the method instances are the world's, the textures, stages and programs the layout's
+//a pipeline file run by one world: the method instances are the world's, the textures, stages and programs are the asset's.
+//Worlds share those, what a paused world left in the textures is gone when it resumes
 class GraphicsPipeline {
-    GraphicsPipelineLayout* layout;//owned
+    AssetManager* assetManager;
+    std::shared_ptr<GraphicsPipelineAsset> pipelineAsset;
+    uint32_t methodsMadeForBuild;//stageMethods fit the stages of this build only
     RenderMethods renderMethods;
     std::vector<std::vector<RenderMethods::RenderMethod>> stageMethods;//one list per layout stage, in its order
     const GraphicsPipelineLayout::StageInfo* lastStageInfo = nullptr;
     GraphicsInterface* graphicsWrapper;
 
-    GraphicsPipeline(GraphicsPipelineLayout* layout, RenderMethods renderMethods, GraphicsInterface* graphicsWrapper) :
-            layout(layout), renderMethods(std::move(renderMethods)), graphicsWrapper(graphicsWrapper) {}
+    GraphicsPipeline(AssetManager* assetManager, std::shared_ptr<GraphicsPipelineAsset> pipelineAsset, RenderMethods renderMethods) :
+            assetManager(assetManager), pipelineAsset(std::move(pipelineAsset)), methodsMadeForBuild(this->pipelineAsset->getBuildNumber()),
+            renderMethods(std::move(renderMethods)), graphicsWrapper(assetManager->getGraphicsWrapper()) {}
 
     void activateStage(const GraphicsPipelineLayout::StageInfo &stageInfo, RenderProfileScope &stageScope);
 
 public:
-    //takes the layout, nullptr with errors if a method can't be made
-    static std::unique_ptr<GraphicsPipeline> create(GraphicsPipelineLayout* layout, RenderMethods renderMethods, GraphicsInterface* graphicsWrapper, std::vector<std::string> &errors);
-
-    //nullptr with errors if the file doesn't load or a method can't be made
-    static std::unique_ptr<GraphicsPipeline> deserialize(const std::string &graphicsPipelineFileName, GraphicsInterface *graphicsWrapper, AssetManager *assetManager, OptionsUtil::Options *options,
-                                         RenderMethods renderMethods, std::vector<std::string> &errors);
+    //rebuilds a loaded file if its options changed, so only between frames. nullptr with errors if the file can't be used
+    static std::unique_ptr<GraphicsPipeline> loadForWorld(const std::string &fileName, AssetManager *assetManager, RenderMethods renderMethods,
+                                                          std::vector<std::string> &errors);
 
     //plugin render methods free their GPU resources here, so drop a pipeline only where its context is current
     ~GraphicsPipeline() {
         finalize();
-        delete layout;
+        assetManager->freeAsset({pipelineAsset->getAssetName()});
     }
 
     GraphicsPipeline(const GraphicsPipeline&) = delete;
     GraphicsPipeline& operator=(const GraphicsPipeline&) = delete;
 
     const GraphicsPipelineLayout &getLayout() const {
-        return *layout;
+        return *pipelineAsset->getLayout();
+    }
+
+    const std::string &getFileName() const {
+        return pipelineAsset->getAssetName();
+    }
+
+    //true once the asset was built again or should be, load the file again instead of rendering with this one
+    bool isOutdated() const {
+        return methodsMadeForBuild != pipelineAsset->getBuildNumber() || !pipelineAsset->isBuiltWithCurrentOptions();
     }
 
     const RenderMethods &getRenderMethods() const {

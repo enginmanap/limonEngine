@@ -159,13 +159,16 @@ public:
     void serialize(tinyxml2::XMLDocument &document, tinyxml2::XMLElement *parentElement, OptionsUtil::Options *options) const;
 
     //nullptr with errors if any stage can't be loaded, a pipeline missing a stage could be missing the one that draws to screen. The caller owns it
-    static GraphicsPipelineLayout* deserialize(const std::string &graphicsPipelineFileName, GraphicsInterface *graphicsWrapper, AssetManager *assetManager,
-                                               OptionsUtil::Options *options, std::vector<std::string> &errors);
+    static GraphicsPipelineLayout* deserialize(const std::string &graphicsPipelineFileName, const std::string &fileContent, GraphicsInterface *graphicsWrapper,
+                                               AssetManager *assetManager, OptionsUtil::Options *options, std::vector<std::string> &errors);
 
     //run after the stage order is final, units are picked so a texture stays put across stages and its binds get skipped
     bool assignTextureUnits(GraphicsInterface* graphicsInterface, std::string &error);
 
     void printTextureUnits(GraphicsInterface* graphicsInterface, const std::string &pipelineName) const;
+
+    //texture and stage sizes, and what the shaders define with #define_option
+    std::set<std::string> collectUsedOptionNames() const;
 
     /**
      * Key is the camera tag

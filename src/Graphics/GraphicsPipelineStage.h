@@ -212,6 +212,15 @@ public:
         GraphicsPipelineStage::cameraTags = cameraTags;
     }
 
+    //read once, when the stage is made
+    const std::string &getRenderWidthOption() const {
+        return renderWidthOption;
+    }
+
+    const std::string &getRenderHeightOption() const {
+        return renderHeightOption;
+    }
+
     const std::vector<std::string> &getObjectTags() const {
         return objectTags;
     }

@@ -187,17 +187,17 @@ World::World(const std::string &name, PlayerInfo startingPlayerType, InputHandle
 
     OptionsUtil::Options::Option<std::string> renderPipelineOption = options->getOption<std::string>(HASH("render_pipeline"));
     std::vector<std::string> pipelineLoadErrors;
-    std::shared_ptr<GraphicsPipeline> loadedPipeline = GraphicsPipeline::deserialize(renderPipelineOption.getOrDefault(""), graphicsWrapper, assetManager.get(), options, buildRenderMethods(), pipelineLoadErrors);
+    std::shared_ptr<GraphicsPipeline> loadedPipeline = GraphicsPipeline::loadForWorld(renderPipelineOption.getOrDefault(""), assetManager.get(), buildRenderMethods(), pipelineLoadErrors);
 
     if(loadedPipeline == nullptr) {
         //use default if no custom is found
         std::cerr << "Render pipeline can't be used, loading default." << std::endl;
-        loadedPipeline = GraphicsPipeline::deserialize("./Engine/renderPipeline.xml", graphicsWrapper, assetManager.get(), options, buildRenderMethods(), pipelineLoadErrors);
+        loadedPipeline = GraphicsPipeline::loadForWorld("./Engine/renderPipeline.xml", assetManager.get(), buildRenderMethods(), pipelineLoadErrors);
     }
     if(loadedPipeline == nullptr) {
         //only draws ImGui, so the editor is still there to fix the pipeline
         std::cerr << "Default render pipeline can't be used either, loading the editor only pipeline." << std::endl;
-        loadedPipeline = GraphicsPipeline::deserialize("./Engine/imguiOnlyRenderPipeline.xml", graphicsWrapper, assetManager.get(), options, buildRenderMethods(), pipelineLoadErrors);
+        loadedPipeline = GraphicsPipeline::loadForWorld("./Engine/imguiOnlyRenderPipeline.xml", assetManager.get(), buildRenderMethods(), pipelineLoadErrors);
         if (loadedPipeline == nullptr) {
             std::cerr << "Editor only render pipeline can't be loaded, please check if your installation is correct. Exiting" << std::endl;
             std::exit(-1);
@@ -1756,6 +1756,7 @@ void World::setupForPlay(InputHandler &inputHandler) {
 
 void World::setupForPauseOrStop() {
     visibilityManager->stop(); // Stop visibility threads when the world is paused or stopped
+    renderPipeline->finalize();//the next world may run the same programs, cleaning up after it started would undo its uniforms
     if(this->music != nullptr) {
         this->music->pause();
     }
@@ -1766,6 +1767,13 @@ void World::setupForPauseOrStop() {
 
 void World::setupForUnpause() {
     this->visibilityManager->start();
+    //before prepareFrame, it picks the shadows to draw again. The layers have the other world's now
+    if (renderPipeline->isOutdated()) {
+        std::vector<std::string> loadErrors;//stays empty, a loaded file always has a layout
+        activateRenderPipeline(GraphicsPipeline::loadForWorld(renderPipeline->getFileName(), assetManager.get(), buildRenderMethods(), loadErrors));
+    } else {
+        makePipelineCurrent(renderPipeline);
+    }
     prepareFrame();//When we resume, the tick count is 0, we need to prepare
     if(this->music != nullptr) {
         this->music->resume();

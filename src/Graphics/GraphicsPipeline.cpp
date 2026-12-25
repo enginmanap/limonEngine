@@ -6,13 +6,26 @@
 #include "limonAPI/Graphics/GraphicsProgram.h"
 #include "limonAPI/Graphics/RenderMethodInterface.h"
 #include "Utils/StringUtils.hpp"
+#include "../LimonFileSystem.h"
 #include "../Profiler/RenderProfileScope.h"
 #include "../Profiler/ProfilerMacros.h"
 
-std::unique_ptr<GraphicsPipeline> GraphicsPipeline::create(GraphicsPipelineLayout* layout, RenderMethods renderMethods, GraphicsInterface* graphicsWrapper,
-                                                           std::vector<std::string> &errors) {
-    std::unique_ptr<GraphicsPipeline> pipeline(new GraphicsPipeline(layout, std::move(renderMethods), graphicsWrapper));
-    for (const GraphicsPipelineLayout::StageInfo &stageInfo : layout->getStages()) {
+std::unique_ptr<GraphicsPipeline> GraphicsPipeline::loadForWorld(const std::string &fileName, AssetManager *assetManager, RenderMethods renderMethods,
+                                                                 std::vector<std::string> &errors) {
+    const std::vector<std::string> files = {LimonFileSystem::normalizePath(fileName)};//the editor's file name is typed, a second spelling would be a second asset
+    std::shared_ptr<GraphicsPipelineAsset> pipelineAsset = assetManager->loadAsset<GraphicsPipelineAsset>(files);
+    if (pipelineAsset->getLayout() == nullptr) {
+        errors.insert(errors.end(), pipelineAsset->getLoadErrors().begin(), pipelineAsset->getLoadErrors().end());
+        assetManager->freeAsset(files);
+        return nullptr;
+    }
+    if (!pipelineAsset->isBuiltWithCurrentOptions()) {
+        pipelineAsset->rebuildWithCurrentOptions();
+    }
+
+    GraphicsInterface* graphicsWrapper = assetManager->getGraphicsWrapper();
+    std::unique_ptr<GraphicsPipeline> pipeline(new GraphicsPipeline(assetManager, std::move(pipelineAsset), std::move(renderMethods)));
+    for (const GraphicsPipelineLayout::StageInfo &stageInfo : pipeline->getLayout().getStages()) {
         std::vector<HashUtil::HashedString> hashedRenderTags;
         for (const std::string &renderTag : stageInfo.renderTags) {
             hashedRenderTags.emplace_back(renderTag);
@@ -23,10 +36,9 @@ std::unique_ptr<GraphicsPipeline> GraphicsPipeline::create(GraphicsPipelineLayou
         for (const GraphicsPipelineLayout::RenderMethodDescription &description : stageInfo.methods) {
             bool isFound = true;
             RenderMethods::RenderMethod method = pipeline->renderMethods.getRenderMethod(graphicsWrapper, description.name, description.program, isFound);
-            if (!isFound) {//the layout checked the registration, only a plugin unloaded since gets here
-                std::cerr << "Render method '" << description.name << "' is not registered anymore, the pipeline can't be used." << std::endl;
-                errors.emplace_back("Render method '" + description.name + "' is not registered anymore, the pipeline can't be used.");
-                return nullptr;
+            if (!isFound) {//the layout checked the registration, so its factory returned nothing
+                std::cerr << "Render method '" << description.name << "' is registered but can't be created. Exiting." << std::endl;
+                exit(-1);
             }
             method.setRenderTags(hashedRenderTags);
             method.setCameraName(cameraName);
@@ -40,17 +52,8 @@ std::unique_ptr<GraphicsPipeline> GraphicsPipeline::create(GraphicsPipelineLayou
     return pipeline;//not initialized, World::makePipelineCurrent does that
 }
 
-std::unique_ptr<GraphicsPipeline> GraphicsPipeline::deserialize(const std::string &graphicsPipelineFileName, GraphicsInterface *graphicsWrapper, AssetManager *assetManager,
-                                                                OptionsUtil::Options *options, RenderMethods renderMethods, std::vector<std::string> &errors) {
-    GraphicsPipelineLayout* layout = GraphicsPipelineLayout::deserialize(graphicsPipelineFileName, graphicsWrapper, assetManager, options, errors);
-    if (layout == nullptr) {
-        return nullptr;
-    }
-    return create(layout, std::move(renderMethods), graphicsWrapper, errors);
-}
-
 void GraphicsPipeline::initialize() {
-    const std::vector<GraphicsPipelineLayout::StageInfo> &stages = layout->getStages();
+    const std::vector<GraphicsPipelineLayout::StageInfo> &stages = getLayout().getStages();
     for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
         stages[stageIndex].stage->activate(stages[stageIndex].clear);
         for (RenderMethods::RenderMethod &renderMethod : stageMethods[stageIndex]) {
@@ -63,7 +66,7 @@ void GraphicsPipeline::initialize() {
 
 void GraphicsPipeline::markNeededCameras() {
     PROFILE_VISIBILITY("GraphicsPipeline::markNeededCameras");
-    const std::vector<GraphicsPipelineLayout::StageInfo> &stages = layout->getStages();
+    const std::vector<GraphicsPipelineLayout::StageInfo> &stages = getLayout().getStages();
     for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
         for (RenderMethods::RenderMethod &renderMethod : stageMethods[stageIndex]) {
             PipelineRenderContext& context = renderMethods.fillRenderContextFor(renderMethod, stages[stageIndex].stage.get(), false);
@@ -85,7 +88,7 @@ void GraphicsPipeline::activateStage(const GraphicsPipelineLayout::StageInfo &st
 }
 
 void GraphicsPipeline::render() {
-    const std::vector<GraphicsPipelineLayout::StageInfo> &stages = layout->getStages();
+    const std::vector<GraphicsPipelineLayout::StageInfo> &stages = getLayout().getStages();
     for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
         const GraphicsPipelineLayout::StageInfo &stageInfo = stages[stageIndex];
         //a stage that nothing draws to and nothing clears is never activated, its outputs stay as they are

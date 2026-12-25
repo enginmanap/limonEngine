@@ -12,7 +12,6 @@
 #include "Utils/StringUtils.hpp"
 #include "../GamePlay/APISerializer.h"
 #include "../Material.h"
-#include "../LimonFileSystem.h"
 #include "Assets/AssetManager.h"
 
 bool GraphicsPipelineLayout::describeMethod(const std::string &methodName, const std::shared_ptr<GraphicsProgram> &program,
@@ -224,8 +223,8 @@ static bool failStageInfoLoad(std::vector<std::string> &errors, const std::strin
     return false;
 }
 
-GraphicsPipelineLayout* GraphicsPipelineLayout::deserialize(const std::string &graphicsPipelineFileName, GraphicsInterface *graphicsWrapper, AssetManager *assetManager,
-                                                            OptionsUtil::Options *options, std::vector<std::string> &errors) {
+GraphicsPipelineLayout* GraphicsPipelineLayout::deserialize(const std::string &graphicsPipelineFileName, const std::string &fileContent, GraphicsInterface *graphicsWrapper,
+                                                            AssetManager *assetManager, OptionsUtil::Options *options, std::vector<std::string> &errors) {
     /**
 *     to serialize, we need 3 set of data
 *     1) Textures
@@ -234,7 +233,7 @@ GraphicsPipelineLayout* GraphicsPipelineLayout::deserialize(const std::string &g
 */
 
     tinyxml2::XMLDocument xmlDoc;
-    tinyxml2::XMLError eResult = LimonFileSystem::loadXML(graphicsPipelineFileName, xmlDoc);
+    tinyxml2::XMLError eResult = xmlDoc.Parse(fileContent.data(), fileContent.size());
     if (eResult != tinyxml2::XML_SUCCESS) {
         return rejectLayout(nullptr, errors, graphicsPipelineFileName, std::string("Error loading XML: ") + tinyxml2::XMLDocument::ErrorIDToName(eResult));
     }
@@ -638,6 +637,25 @@ bool GraphicsPipelineLayout::assignTextureUnits(GraphicsInterface* graphicsInter
         }
     }
     return true;
+}
+
+std::set<std::string> GraphicsPipelineLayout::collectUsedOptionNames() const {
+    std::set<std::string> optionNames;
+    for (const std::shared_ptr<Texture> &texture : textures) {
+        const Texture::TextureInfo &textureInfo = texture->getTextureInfo();
+        optionNames.insert(textureInfo.heightOption);
+        optionNames.insert(textureInfo.widthOption);
+        optionNames.insert(textureInfo.depthOption);
+    }
+    for (const StageInfo &stageInfo : pipelineStages) {
+        optionNames.insert(stageInfo.stage->getRenderWidthOption());
+        optionNames.insert(stageInfo.stage->getRenderHeightOption());
+        for (const std::shared_ptr<GraphicsProgram> &program : stageInfo.programs) {
+            optionNames.insert(program->getDefinedOptionNames().begin(), program->getDefinedOptionNames().end());
+        }
+    }
+    optionNames.erase("");//fixed sizes
+    return optionNames;
 }
 
 void GraphicsPipelineLayout::printTextureUnits(GraphicsInterface* graphicsInterface, const std::string &pipelineName) const {

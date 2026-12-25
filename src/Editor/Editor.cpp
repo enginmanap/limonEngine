@@ -2969,8 +2969,16 @@ void Editor::applyPendingCommands() {
                 break;
             case EditorCommand::Kind::ACTIVATE_PIPELINE: {
                 std::vector<std::string> loadErrors;
-                std::shared_ptr<GraphicsPipeline> newPipeline = GraphicsPipeline::deserialize(PipelineExtension::SCRATCH_FILE_NAME, world->graphicsWrapper, world->assetManager.get(),
-                                                                                              world->options, world->buildRenderMethods(), loadErrors);
+                const std::vector<std::string> scratchFiles = {LimonFileSystem::normalizePath(PipelineExtension::SCRATCH_FILE_NAME)};
+                std::shared_ptr<GraphicsPipeline> newPipeline = nullptr;
+                //only loaded if another world was paused in the middle of a trial
+                std::shared_ptr<GraphicsPipelineAsset> loadedAsset = world->assetManager->acquireLoadedAsset<GraphicsPipelineAsset>(scratchFiles);
+                if (loadedAsset == nullptr || loadedAsset->reload(loadErrors)) {
+                    newPipeline = GraphicsPipeline::loadForWorld(scratchFiles[0], world->assetManager.get(), world->buildRenderMethods(), loadErrors);
+                }
+                if (loadedAsset != nullptr) {
+                    world->assetManager->freeAsset(scratchFiles);
+                }
                 if (newPipeline == nullptr) {
                     for (const std::string &loadError : loadErrors) {
                         this->pipelineExtension->addError(loadError);
@@ -2989,8 +2997,8 @@ void Editor::applyPendingCommands() {
                 break;
             case EditorCommand::Kind::KEEP_PIPELINE:
             case EditorCommand::Kind::REVERT_PIPELINE: {
-                std::shared_ptr<GraphicsPipeline> oldPipeline = world->renderPipelineBackup;
-                world->renderPipelineBackup = nullptr;
+                std::vector<std::string> errors;
+                std::shared_ptr<GraphicsPipeline> nextPipeline = nullptr;
                 if (command.kind == EditorCommand::Kind::KEEP_PIPELINE) {
                     std::string content;
                     bool isWritten = LimonFileSystem::readFile(PipelineExtension::SCRATCH_FILE_NAME, content);
@@ -3001,11 +3009,30 @@ void Editor::applyPendingCommands() {
                         isWritten = !pipelineFile.fail();
                     }
                     if (isWritten) {
-                        break;//the running one is what we just saved
+                        const std::vector<std::string> keptFiles = {LimonFileSystem::normalizePath(command.path)};
+                        //paused worlds running this file get the new version when they resume
+                        std::shared_ptr<GraphicsPipelineAsset> loadedAsset = world->assetManager->acquireLoadedAsset<GraphicsPipelineAsset>(keptFiles);
+                        if (loadedAsset == nullptr || loadedAsset->reload(errors)) {
+                            nextPipeline = GraphicsPipeline::loadForWorld(command.path, world->assetManager.get(), world->buildRenderMethods(), errors);
+                        }
+                        if (loadedAsset != nullptr) {
+                            world->assetManager->freeAsset(keptFiles);
+                        }
+                    } else {//the next Activate overwrites the scratch file, no world can stay on it
+                        errors.emplace_back("Couldn't save to " + command.path + ", went back to the previous pipeline. The activated one is in " + PipelineExtension::SCRATCH_FILE_NAME);
                     }
-                    this->pipelineExtension->addError("Couldn't save to " + command.path + ", went back to the previous pipeline. The activated one is in " + PipelineExtension::SCRATCH_FILE_NAME);
                 }
-                world->activateRenderPipeline(oldPipeline);
+                if (nextPipeline == nullptr) {
+                    nextPipeline = world->renderPipelineBackup;
+                    if (nextPipeline->isOutdated()) {
+                        nextPipeline = GraphicsPipeline::loadForWorld(nextPipeline->getFileName(), world->assetManager.get(), world->buildRenderMethods(), errors);
+                    }
+                }
+                world->renderPipelineBackup = nullptr;
+                world->activateRenderPipeline(nextPipeline);
+                for (const std::string &error : errors) {
+                    this->pipelineExtension->addError(error);
+                }
             }
                 break;
             case EditorCommand::Kind::ALTER_MESH_MATERIAL:
