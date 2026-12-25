@@ -1387,7 +1387,7 @@ void PipelineExtension::deserialize(const std::string &fileName, tinyxml2::XMLEl
     }
     tinyxml2::XMLElement *textureElement = usedTexturesElement->FirstChildElement("Texture");
     while(textureElement != nullptr) {
-        std::shared_ptr<Texture> texture = Texture::deserialize(textureElement,this->graphicsWrapper, assetManager, options);
+        std::shared_ptr<Texture> texture = Texture::deserialize(textureElement,this->graphicsWrapper, assetManager.get(), options);
         if(PipelineExtension::isReservedTextureName(texture->getName())) {
             //constructor already built the canonical one, this exact overwrite is how ScreenPlaceHolder ended up duplicated
             std::cout << "Skipping loaded texture [" << texture->getName() << "], it is a reserved placeholder name" << std::endl;

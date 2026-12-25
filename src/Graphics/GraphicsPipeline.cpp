@@ -244,7 +244,7 @@ static bool failStageInfoLoad(std::vector<std::string> &errors, const std::strin
 }
 
 std::unique_ptr<GraphicsPipeline>
-GraphicsPipeline::deserialize(const std::string &graphicsPipelineFileName, GraphicsInterface *graphicsWrapper,  std::shared_ptr<AssetManager> assetManager, OptionsUtil::Options *options, RenderMethods renderMethods,
+GraphicsPipeline::deserialize(const std::string &graphicsPipelineFileName, GraphicsInterface *graphicsWrapper, AssetManager *assetManager, OptionsUtil::Options *options, RenderMethods renderMethods,
                               std::vector<std::string> &errors) {
     /**
 *     to serialize, we need 3 set of data
@@ -350,7 +350,7 @@ GraphicsPipeline::deserialize(const std::string &graphicsPipelineFileName, Graph
 
 bool
 GraphicsPipeline::StageInfo::deserialize(tinyxml2::XMLElement *stageInfoElement,
-                                         std::shared_ptr<AssetManager> assetManager,
+                                         AssetManager *assetManager,
                                          std::unique_ptr<GraphicsPipeline> &pipeline,
                                          const std::vector<std::shared_ptr<Texture>> &textures,
                                          GraphicsPipeline::StageInfo &newStageInfo,

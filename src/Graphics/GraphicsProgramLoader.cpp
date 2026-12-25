@@ -10,7 +10,7 @@ bool GraphicsProgramLoader::isSamplerType(Uniform::VariableTypes type) {
            type == Uniform::VariableTypes::CUBEMAP || type == Uniform::VariableTypes::CUBEMAP_ARRAY;
 }
 
-std::shared_ptr<GraphicsProgram> GraphicsProgramLoader::deserialize(tinyxml2::XMLElement *programNode, std::shared_ptr<AssetManager> assetManager, std::map<std::string, uint32_t>& legacySamplerUnits) {
+std::shared_ptr<GraphicsProgram> GraphicsProgramLoader::deserialize(tinyxml2::XMLElement *programNode, AssetManager *assetManager, std::map<std::string, uint32_t>& legacySamplerUnits) {
     std::string vertexShader;
     std::string geometryShader;
     std::string fragmentShader;
@@ -46,9 +46,9 @@ std::shared_ptr<GraphicsProgram> GraphicsProgramLoader::deserialize(tinyxml2::XM
 
     std::shared_ptr<GraphicsProgram> newProgram;
     if(geometryShader.length() > 0 ) {
-        newProgram = std::make_shared<GraphicsProgram>(assetManager.get(), vertexShader, geometryShader, fragmentShader);
+        newProgram = std::make_shared<GraphicsProgram>(assetManager, vertexShader, geometryShader, fragmentShader);
     } else {
-        newProgram = std::make_shared<GraphicsProgram>(assetManager.get(), vertexShader, fragmentShader);
+        newProgram = std::make_shared<GraphicsProgram>(assetManager, vertexShader, fragmentShader);
     }
     Material::configureProgram(newProgram);
 

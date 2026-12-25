@@ -100,7 +100,7 @@ public:
         bool serialize(tinyxml2::XMLDocument &document, tinyxml2::XMLElement *parentNode, OptionsUtil::Options *options);
         static bool
         deserialize(tinyxml2::XMLElement *stageInfoElement,
-                    std::shared_ptr<AssetManager> assetManager,
+                    AssetManager *assetManager,
                     std::unique_ptr<GraphicsPipeline> &pipeline,
                     const std::vector<std::shared_ptr<Texture>> &textures,
                     GraphicsPipeline::StageInfo &newStageInfo,
@@ -223,7 +223,7 @@ public:
     void serialize(tinyxml2::XMLDocument &document, tinyxml2::XMLElement *parentElement, OptionsUtil::Options *options);
 
     //nullptr if any stage can't be loaded, a pipeline missing a stage could be missing the one that draws to screen
-    static std::unique_ptr<GraphicsPipeline> deserialize(const std::string &graphicsPipelineFileName, GraphicsInterface *graphicsWrapper,  std::shared_ptr<AssetManager>, OptionsUtil::Options *options, RenderMethods renderMethods,
+    static std::unique_ptr<GraphicsPipeline> deserialize(const std::string &graphicsPipelineFileName, GraphicsInterface *graphicsWrapper, AssetManager *assetManager, OptionsUtil::Options *options, RenderMethods renderMethods,
                                                          std::vector<std::string> &errors);
 
     //run after the stage order is final, units are picked so a texture stays put across stages and its binds get skipped

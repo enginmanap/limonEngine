@@ -2022,7 +2022,7 @@ bool WorldAPIAccessor::changeRenderPipeline(const std::string &pipelineFileName)
         return false;
     }
     std::vector<std::string> loadErrors;//already printed, the API caller only gets false
-    std::unique_ptr<GraphicsPipeline> newPipeline = GraphicsPipeline::deserialize(pipelineFileName, world->graphicsWrapper, world->assetManager, world->options, world->buildRenderMethods(), loadErrors);
+    std::unique_ptr<GraphicsPipeline> newPipeline = GraphicsPipeline::deserialize(pipelineFileName, world->graphicsWrapper, world->assetManager.get(), world->options, world->buildRenderMethods(), loadErrors);
     if(newPipeline != nullptr) {
         world->activateRenderPipeline(std::move(newPipeline));
         return true;

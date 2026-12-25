@@ -187,17 +187,17 @@ World::World(const std::string &name, PlayerInfo startingPlayerType, InputHandle
 
     OptionsUtil::Options::Option<std::string> renderPipelineOption = options->getOption<std::string>(HASH("render_pipeline"));
     std::vector<std::string> pipelineLoadErrors;
-    std::shared_ptr<GraphicsPipeline> loadedPipeline = GraphicsPipeline::deserialize(renderPipelineOption.getOrDefault(""), graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
+    std::shared_ptr<GraphicsPipeline> loadedPipeline = GraphicsPipeline::deserialize(renderPipelineOption.getOrDefault(""), graphicsWrapper, assetManager.get(), options, buildRenderMethods(), pipelineLoadErrors);
 
     if(loadedPipeline == nullptr) {
         //use default if no custom is found
         std::cerr << "Render pipeline can't be used, loading default." << std::endl;
-        loadedPipeline = GraphicsPipeline::deserialize("./Engine/renderPipeline.xml", graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
+        loadedPipeline = GraphicsPipeline::deserialize("./Engine/renderPipeline.xml", graphicsWrapper, assetManager.get(), options, buildRenderMethods(), pipelineLoadErrors);
     }
     if(loadedPipeline == nullptr) {
         //only draws ImGui, so the editor is still there to fix the pipeline
         std::cerr << "Default render pipeline can't be used either, loading the editor only pipeline." << std::endl;
-        loadedPipeline = GraphicsPipeline::deserialize("./Engine/imguiOnlyRenderPipeline.xml", graphicsWrapper, assetManager, options, buildRenderMethods(), pipelineLoadErrors);
+        loadedPipeline = GraphicsPipeline::deserialize("./Engine/imguiOnlyRenderPipeline.xml", graphicsWrapper, assetManager.get(), options, buildRenderMethods(), pipelineLoadErrors);
         if (loadedPipeline == nullptr) {
             std::cerr << "Editor only render pipeline can't be loaded, please check if your installation is correct. Exiting" << std::endl;
             std::exit(-1);
