@@ -87,6 +87,8 @@ public:
 
         //Block until positive, then consume (1)
         inline void wait() { SDL_WaitSemaphore(semaphore); }
+        //false if nobody signalled in time
+        inline bool waitFor(uint32_t milliseconds) { return SDL_WaitSemaphoreTimeout(semaphore, (Sint32)milliseconds); }
         //Increase the counter
         inline void signal() { SDL_SignalSemaphore(semaphore); }
         //Used to get the current value. Used to detect specific use case violations in Latch/Signal pair

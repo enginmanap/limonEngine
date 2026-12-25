@@ -10,6 +10,7 @@
 
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <iostream>
 
@@ -47,7 +48,7 @@ private:
         LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX;
         const int16_t *nextDataToBuffer = nullptr;
         bool looped = false;
-        bool paused = false;
+        bool paused = false;//only pause(soundID) sets it, pausePlay doesn't. resumePlay leaves these silent
         bool stopped = false;
         glm::vec3 position = glm::vec3(0,0,0);
         bool isPositionRelative = true;
@@ -65,24 +66,60 @@ private:
         ~PlayingSound();
     };
 
-    SDL2MultiThreading::SpinLock playRequestLock;
+    //one request from the main thread to the audio thread, like "set the gain of sound 12 to 0.5". Each type uses only some of the fields
+    struct Command {
+        enum class Type {
+            PLAY, STOP, PAUSE, RESUME, SET_GAIN, FADE_GAIN, SET_LOOPED, SET_DISTANCES, SET_CHANNEL, SET_POSITION,//for one sound
+            SET_CHANNEL_GAIN, SET_DISTANCE_MODEL, SET_LISTENER, PAUSE_ALL, RESUME_ALL, QUIT
+        };
+
+        Type type;
+        uint32_t soundID;
+        std::unique_ptr<PlayingSound> sound;//play
+        float gain = 1.0f;
+        float seconds = 0.0f;//fade
+        bool stopAtEnd = false;//fade
+        bool looped = false;
+        float referenceDistance = 0.0f;
+        float maxDistance = 0.0f;
+        LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX;
+        DistanceModel distanceModel = DistanceModel::LINEAR_CLAMPED;
+        glm::vec3 position = glm::vec3(0,0,0);//sound or listener
+        bool isPositionRelative = true;//sound
+        glm::vec3 front = glm::vec3(0,0,0);//listener
+        glm::vec3 up = glm::vec3(0,0,0);//listener
+
+        explicit Command(Type type, uint32_t soundID = 0) : type(type), soundID(soundID) {}
+    };
+
+    //the only things both threads use, always under the lock
+    SDL2MultiThreading::Mutex commandLock;
+    std::vector<Command> commands;
+    std::vector<uint32_t> finishedSounds;//the audio thread adds, isPlaying takes them out
+
+    SDL2MultiThreading::Semaphore commandSignal;//wakes the audio thread
     SDL2MultiThreading::InternalThread* soundThread = nullptr;
-    SDL2MultiThreading::SpinLock removeSoundLock;
+
+    //main thread only
+    std::unordered_set<uint32_t> activeSounds;//played, and not known to be finished
+    float requestedChannelGain[(size_t)LimonTypes::AudioChannel::COUNT] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
 
     ALCdevice *dev;
     ALCcontext *ctx;
 
+    DistanceModel distanceModel = DistanceModel::LINEAR_CLAMPED;//main thread
+    uint32_t soundRequestID = 1;//main thread
+
+    //audio thread only from here, OpenAL calls too: alGetError is shared, one thread would get the other's error
     glm::vec3 ListenerPosition = glm::vec3(0.0f,0.0f,0.0f);
-    DistanceModel distanceModel = DistanceModel::LINEAR_CLAMPED;
     float channelGain[(size_t)LimonTypes::AudioChannel::COUNT] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool running = true;
     bool paused = false;
     bool resumed = false;
     //This is the wall time previous sample time for fading
     uint32_t lastFadeSampleTime = 0;
-    uint32_t soundRequestID = 1;
     std::unordered_map<uint32_t, std::unique_ptr<PlayingSound>> playingSounds;
-    std::vector<std::unique_ptr<PlayingSound>> playRequests;
+    std::vector<std::unique_ptr<PlayingSound>> playRequests;//not started yet, they wait here while everything is paused
 
     static inline ALenum to_al_format(short channels, short samples) {
         bool stereo = (channels > 1);
@@ -103,6 +140,11 @@ private:
         }
     }
 
+    void sendCommand(Command command);//main thread
+
+    //audio thread from here, the apply methods are what the public ones of the same name ask for
+    void applyCommands();
+
     int soundManager();
 
     /** Single choke point for writing AL_GAIN: combines per-source, channel and master gain. */
@@ -110,20 +152,29 @@ private:
 
     bool startPlay(std::unique_ptr<PlayingSound> &sound);
 
-    PlayingSound* findSoundLocked(uint32_t soundID);//caller holds playRequestLock and removeSoundLock
+    PlayingSound* findSound(uint32_t soundID);
 
     bool refreshBuffers(std::unique_ptr<PlayingSound> &sound);//this method updates some of the values of parameter
+
+    void applyStop(uint32_t soundID);
+    void applyPause(uint32_t soundID);
+    void applyResume(uint32_t soundID);
+    void applyFadeGain(uint32_t soundID, float targetGain, float seconds, bool stopAtEnd);
+    void applyChannelGain(LimonTypes::AudioChannel channel, float gain);
+    void applyLooped(uint32_t soundID, bool looped);
+    void applyDistances(uint32_t soundID, float referenceDistance, float maxDistance);
+    void applyChannel(uint32_t soundID, LimonTypes::AudioChannel channel);
 
     uint32_t getNextRequestID(){
         return soundRequestID++;
     }
 
     void pausePlay() {
-        this->paused = true;
+        sendCommand(Command(Command::Type::PAUSE_ALL));
     }
 
     void resumePlay() {
-        this->resumed = true;
+        sendCommand(Command(Command::Type::RESUME_ALL));
     }
 
     std::string getErrorString(ALenum error ) {
@@ -154,45 +205,39 @@ public:
                   float referenceDistance = 2.0f, float maxDistance = 50.0f,
                   LimonTypes::AudioChannel channel = LimonTypes::AudioChannel::SFX, float fadeInSeconds = 0.0f);
 
+    //the bool methods below give false when there is no such sound playing, there is nothing to change then
     bool isPlaying(uint32_t soundID) {
-        if(playingSounds.find(soundID) != playingSounds.end()) {
-            return playingSounds[soundID]->looped || !playingSounds[soundID]->isFinished();
+        commandLock.lock();
+        for (uint32_t finishedSound : finishedSounds) {
+            activeSounds.erase(finishedSound);
         }
-        //it is possible that play is requested, but not yet started, they should be considered playing too, check it
-        bool result = false;
-        playRequestLock.lock();
-        for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
-            if((*request)->soundID == soundID) {
-                result = true;
-                break;
-            }
-        }
-        playRequestLock.unlock();
-        return result;
+        finishedSounds.clear();
+        commandLock.unlock();
+        return activeSounds.count(soundID) != 0;
     }
 
-    bool changeGain(uint32_t soundID, float gain) {
+    bool changeGain(uint32_t soundID, float gain);
+
+private:
+    void applyGain(uint32_t soundID, float gain) {
         if(playingSounds.find(soundID) != playingSounds.end()) {
             std::unique_ptr<PlayingSound>& sound = playingSounds[soundID];
             sound->gain = gain;
             sound->fadeDurationMs = 0; //an explicit volume change cancels any running fade
             applyEffectiveGain(*sound);
-            return true;
+            return;
         }
         //it is possible that play is requested, but not yet started, they should be considered playing too, check it
-        bool result = false;
-        playRequestLock.lock();
         for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
             if((*request)->soundID == soundID) {
                 (*request)->gain = gain;
                 (*request)->fadeDurationMs = 0;
-                result = true;
                 break;
             }
         }
-        playRequestLock.unlock();
-        return result;
     }
+
+public:
 
     /**
      * Ramp a sound's gain to targetGain over the given duration. seconds <= 0 applies instantly.
@@ -204,7 +249,7 @@ public:
     /** Set the master gain for a channel (bus). Re-applies to all sounds currently on that channel. */
     void setChannelGain(LimonTypes::AudioChannel channel, float gain);
     float getChannelGain(LimonTypes::AudioChannel channel) const {
-        return channelGain[(size_t)channel];
+        return requestedChannelGain[(size_t)channel];
     }
 
     bool stop(uint32_t soundID);
@@ -215,8 +260,14 @@ public:
         return distanceModel;
     }
 
-    void setDistanceModel(DistanceModel model) {
-        distanceModel = model;
+    void setDistanceModel(DistanceModel model);
+
+    void setListenerPositionAndOrientation(const glm::vec3 &position, const glm::vec3 &front, const glm::vec3 &up);
+
+    void setSourcePosition(uint32_t soundID, bool isCameraRelative, const glm::vec3 &soundPosition);
+
+private:
+    void applyDistanceModel(DistanceModel model) {
         switch (model) {
             case DistanceModel::INVERSE_CLAMPED:  alDistanceModel(AL_INVERSE_DISTANCE_CLAMPED);  break;
             case DistanceModel::EXPONENT_CLAMPED: alDistanceModel(AL_EXPONENT_DISTANCE_CLAMPED); break;
@@ -225,7 +276,7 @@ public:
         }
     }
 
-    inline void setListenerPositionAndOrientation(const glm::vec3 &position, const glm::vec3 &front, const glm::vec3 &up) {
+    inline void applyListenerPositionAndOrientation(const glm::vec3 &position, const glm::vec3 &front, const glm::vec3 &up) {
         glm::vec3 velocity = this->ListenerPosition - position;
         this->ListenerPosition = position;
         ALfloat listenerOri[] = {front.x, front.y, front.z,
@@ -252,7 +303,7 @@ public:
         }
     }
 
-    void setSourcePosition(uint32_t soundID, bool isCameraRelative, const glm::vec3 &soundPosition) {
+    void applySourcePosition(uint32_t soundID, bool isCameraRelative, const glm::vec3 &soundPosition) {
         if(playingSounds.find(soundID) != playingSounds.end()) {
             std::unique_ptr<PlayingSound>& sound =  playingSounds[soundID];
 
@@ -282,7 +333,6 @@ public:
         } else {
             //sound is not found in playing sounds, try to find it in requests
             //it is possible that play is requested, but not yet started, they should be considered playing too, check it
-            playRequestLock.lock();
             for (auto request = playRequests.begin(); request != playRequests.end(); ++request) {
                 if((*request)->soundID == soundID) {
                     (*request)->isPositionRelative = isCameraRelative;
@@ -290,12 +340,12 @@ public:
                     break;
                 }
             }
-            playRequestLock.unlock();
 
             return;
         }
     }
 
+public:
     bool setLooped(uint32_t soundID, bool looped);
 
     bool setDistances(uint32_t soundID, float referenceDistance, float maxDistance);
